@@ -10,7 +10,7 @@ import pytest
 from trail import Trail
 from trail.jupyter.layer import LayerV1Event, SourceV1Event
 from trail.jupyter.message import Message
-from trail.jupyter.page import DocumentV1Event
+from trail.jupyter.page import DocumentV1Event, ModeV1Event
 from trail.jupyter.server import JSON, Secret, Server
 
 MAP_SCHEMA = 'https://schema.jupytergis.org/events/test/v1'
@@ -120,6 +120,27 @@ def source_event_json(
     out = json.dumps(payload)
     return out
 
+
+def mode_event_json(
+        mode: str = 'identifying',
+        previous: str = 'panning',
+        path: str | None = 'map.jGIS',
+        **extra: object,
+) -> str:
+    """The JSON text of a change of the map's tool mode."""
+    payload = dict(
+        schema_id=ModeV1Event.schema,
+        subject='42',
+        verb='changed',
+        object={
+            'document_path': path,
+            'mode': mode,
+            'previous': previous,
+        },
+        **extra,
+    )
+    out = json.dumps(payload)
+    return out
 
 
 def source_reference_dict(

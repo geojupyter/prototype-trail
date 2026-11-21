@@ -18,13 +18,15 @@ from trail.cli.render import Renderer
 from trail.event import Event
 from trail.jupyter.event import JupyterEvent
 from trail.jupyter.layer import LayerEvent, LayerV1Event, SourceV1Event, _summary
-from trail.jupyter.page import DocumentV1Event, ViewportV1Event
+from trail.jupyter.message import Message
+from trail.jupyter.page import DocumentV1Event, ModeV1Event, ViewportV1Event
 from trail.jupyter.server import Server
 
 from .conftest import (
     MAP_SCHEMA,
     layer_event_json,
     map_event_json,
+    mode_event_json,
     receive_and_record,
     source_reference_dict,
 )
@@ -32,7 +34,7 @@ from .conftest import (
 
 @pytest.mark.parametrize(
     'name',
-    ['document', 'layer', 'source', 'viewport'],
+    ['document', 'layer', 'source', 'mode', 'viewport'],
 )
 def test_schema_registry_and_roundtrip(
         name: str,
@@ -54,6 +56,9 @@ def test_schema_registry_and_roundtrip(
             old=source_reference_dict('a.geojson'),
             new=source_reference_dict('b.geojson'),
         )
+    elif name == 'mode':
+        verb = 'changed'
+        obj.update(mode='identifying', previous='panning')
     else:
         verb = 'moved'
         obj['new'] = {
@@ -306,6 +311,7 @@ def test_classes_are_registered_before_replay() -> None:
     assert Event.classes['LayerV1Event'] is LayerV1Event
     assert Event.classes['ViewportV1Event'] is ViewportV1Event
     assert Event.classes['SourceV1Event'] is SourceV1Event
+    assert Event.classes['ModeV1Event'] is ModeV1Event
 
 
 def test_query_preserves_payload_paths_and_resolves_entry_paths(
@@ -385,6 +391,26 @@ def test_source_summary() -> None:
     assert _summary(malformed) == 'GeoJSONSource'
 
 
+def test_mode_labels_and_selection(
+        trail: Trail,
+        server: Server,
+) -> None:
+    first: Message = receive_and_record(server, mode_event_json(frontend_id='page-1', focus_seq=2))
+    second: Message = receive_and_record(server, mode_event_json('panning', 'identifying'))
+    event = first.event
+    assert isinstance(event, ModeV1Event)
+    assert not event.is_shared
+    rows = dict(event.details())
+    assert rows['verb'] == 'changed'
+    assert rows['mode'] == 'Identify'
+    assert rows['previous'] == 'none'
+    assert rows['focus_seq'] == 2
+    assert Renderer.verb(event) == 'changed'
+    assert list(trail.events.select('mode=identifying')) == [event]
+    assert trail.events.select('previous=identifying').ids == [second.event.id]
+
+
+
 def test_baseline_history_replays(
         trail: Trail,
         server: Server,
@@ -426,6 +452,17 @@ def test_baseline_history_replays(
         'inline' in dict(event.details())['source']
         for event in remote
     )
+    [page] = {
+        event.frontend_id
+        for event in trail.events.select('cls=ModeEvent mode=marking')
+    }
+    timeline = trail.jupyter.focus(server=server.json.url, frontend_id=page)
+    assert [event.focus_seq for event in timeline] == list(range(1, 11))
+    assert [
+        event.mode
+        for event in timeline
+        if isinstance(event, ModeV1Event)
+    ] == ['marking', 'panning']
     reopened = Trail(trail.dir)
     assert reopened.events.ids == trail.events.ids
     for event in trail.events.select('cls=JupyterEvent'):

@@ -350,6 +350,19 @@
     }
   },
   {
+    "schema_id": "https://schema.jupytergis.org/events/mode/v1",
+    "subject": "1928399274",
+    "verb": "changed",
+    "time": "2026-11-12T09:50:00.549Z",
+    "frontend_id": "34d02c8a-db83-4f58-b6d4-dff696c77bcb",
+    "focus_seq": 6,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "mode": "marking",
+      "previous": "panning"
+    }
+  },
+  {
     "schema_id": "https://schema.jupytergis.org/events/source/v1",
     "subject": "1928399274",
     "verb": "added",
@@ -395,6 +408,19 @@
           "size": 50
         }
       }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/mode/v1",
+    "subject": "1928399274",
+    "verb": "changed",
+    "time": "2026-11-12T09:50:01.497Z",
+    "frontend_id": "34d02c8a-db83-4f58-b6d4-dff696c77bcb",
+    "focus_seq": 7,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "mode": "panning",
+      "previous": "marking"
     }
   },
   {
@@ -574,6 +600,58 @@
     }
   },
   {
+    "schema_id": "https://schema.jupytergis.org/events/mode/v1",
+    "subject": "2976534834",
+    "verb": "changed",
+    "time": "2026-11-12T09:52:33.547Z",
+    "frontend_id": "4e1e8afd-d980-4fb3-afce-c2879648d210",
+    "focus_seq": 2,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "mode": "identifying",
+      "previous": "panning"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/mode/v1",
+    "subject": "2976534834",
+    "verb": "changed",
+    "time": "2026-11-12T09:52:33.875Z",
+    "frontend_id": "4e1e8afd-d980-4fb3-afce-c2879648d210",
+    "focus_seq": 3,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "mode": "panning",
+      "previous": "identifying"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/mode/v1",
+    "subject": "2976534834",
+    "verb": "changed",
+    "time": "2026-11-12T09:52:35.043Z",
+    "frontend_id": "4e1e8afd-d980-4fb3-afce-c2879648d210",
+    "focus_seq": 4,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "mode": "identifying",
+      "previous": "panning"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/mode/v1",
+    "subject": "2976534834",
+    "verb": "changed",
+    "time": "2026-11-12T09:52:35.407Z",
+    "frontend_id": "4e1e8afd-d980-4fb3-afce-c2879648d210",
+    "focus_seq": 5,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "mode": "panning",
+      "previous": "identifying"
+    }
+  },
+  {
     "schema_id": "https://schema.jupytergis.org/events/source/v1",
     "subject": "2976534834",
     "verb": "added",
@@ -619,6 +697,32 @@
           "size": 42
         }
       }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/mode/v1",
+    "subject": "2976534834",
+    "verb": "changed",
+    "time": "2026-11-12T09:52:36.266Z",
+    "frontend_id": "4e1e8afd-d980-4fb3-afce-c2879648d210",
+    "focus_seq": 6,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "mode": "drawing",
+      "previous": "panning"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/mode/v1",
+    "subject": "2976534834",
+    "verb": "changed",
+    "time": "2026-11-12T09:52:36.893Z",
+    "frontend_id": "4e1e8afd-d980-4fb3-afce-c2879648d210",
+    "focus_seq": 7,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "mode": "panning",
+      "previous": "drawing"
     }
   },
   {
@@ -671,6 +775,32 @@
       "document_path": "maps/city.jGIS",
       "widget_id": "id-5a36e3de-dc4e-4ad3-91d6-59db0c4a0c7f",
       "reason": "document_switch"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/mode/v1",
+    "subject": "2976534834",
+    "verb": "changed",
+    "time": "2026-11-12T09:52:40.277Z",
+    "frontend_id": "4e1e8afd-d980-4fb3-afce-c2879648d210",
+    "focus_seq": 12,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "mode": "identifying",
+      "previous": "panning"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/mode/v1",
+    "subject": "2976534834",
+    "verb": "changed",
+    "time": "2026-11-12T09:52:40.657Z",
+    "frontend_id": "4e1e8afd-d980-4fb3-afce-c2879648d210",
+    "focus_seq": 13,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "mode": "panning",
+      "previous": "identifying"
     }
   },
   {

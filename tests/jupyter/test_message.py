@@ -12,7 +12,7 @@ from trail.cli.render import Renderer
 from trail.event import AddAssetEvent
 from trail.jupyter.layer import LayerEvent, LayerV1Event, SourceV1Event
 from trail.jupyter.message import Message
-from trail.jupyter.page import DocumentV1Event
+from trail.jupyter.page import DocumentV1Event, ModeV1Event
 from trail.jupyter.server import JSON, Secret, Server
 
 from .conftest import (
@@ -20,6 +20,7 @@ from .conftest import (
     document_event_json,
     layer_event_json,
     map_event_json,
+    mode_event_json,
     receive_and_record,
     source_event_json,
     source_reference_dict,
@@ -495,3 +496,32 @@ def test_created_map_is_discovered_by_the_preset(
     added: AddAssetEvent = trail.events.select('cls=AddAssetEvent').select[-1]
     assert added.rule == '*.jgis'
     assert trail.events.ids.index(added.id) < trail.events.ids.index(message.event.id)
+
+
+def test_mode_and_focus_share_page_order(
+        trail: Trail,
+        server: Server,
+) -> None:
+    page = {'frontend_id': 'page-1'}
+    arrivals = [
+        mode_event_json('panning', 'identifying', focus_seq=4, **page),
+        document_event_json('activated', focus_seq=1, **page),
+        mode_event_json('identifying', 'panning', focus_seq=2, **page),
+        document_event_json('deactivated', focus_seq=3, **page),
+        mode_event_json('marking', 'panning', focus_seq=1, frontend_id='page-2'),
+    ]
+    for text in arrivals:
+        assert receive_and_record(server, text).event is not None
+    events = trail.jupyter.focus(server=server.json.url, frontend_id='page-1')
+    assert [
+        (type(event), event.focus_seq)
+        for event in events
+    ] == [
+        (DocumentV1Event, 1),
+        (ModeV1Event, 2),
+        (DocumentV1Event, 3),
+        (ModeV1Event, 4),
+    ]
+    reopened = Trail(trail.dir)
+    replayed = reopened.jupyter.focus(server=server.json.url, frontend_id='page-1')
+    assert replayed.ids == events.ids
