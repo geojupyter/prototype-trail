@@ -308,6 +308,48 @@
     }
   },
   {
+    "schema_id": "https://schema.jupytergis.org/events/viewport/v1",
+    "subject": "1928399274",
+    "verb": "moved",
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "new": {
+        "coordinates": {
+          "x": -13611034.139293559,
+          "y": 4561086.969892362
+        },
+        "zoom": 13,
+        "extent": [
+          -13621257.591826702,
+          4553796.788319663,
+          -13600810.686760416,
+          4568377.151465061
+        ]
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/viewport/v1",
+    "subject": "1928399274",
+    "verb": "moved",
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "new": {
+        "coordinates": {
+          "x": -13615668.385745306,
+          "y": 4562631.718709611
+        },
+        "zoom": 13,
+        "extent": [
+          -13625891.838278448,
+          4555341.537136912,
+          -13605444.933212163,
+          4569921.90028231
+        ]
+      }
+    }
+  },
+  {
     "schema_id": "https://schema.jupytergis.org/events/source/v1",
     "subject": "1928399274",
     "verb": "added",

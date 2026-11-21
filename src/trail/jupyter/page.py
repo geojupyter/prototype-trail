@@ -81,3 +81,62 @@ class DocumentEvent(JupyterEvent):
 @dataclass(kw_only=True, slots=True, repr=False)
 class DocumentV1Event(DocumentEvent):
     schema: ClassVar[str] = 'https://schema.jupytergis.org/events/document/v1'
+
+
+@dataclass(kw_only=True, slots=True, repr=False)
+class ViewportEvent(JupyterEvent):
+    # ai: review docstring
+    """A move of the map view. The properties describe the view after the move."""
+
+    is_shared: ClassVar[bool] = False
+    selectable: ClassVar[tuple[str, ...]] = ('verb', 'coordinates', 'zoom', 'extent')
+
+    @property
+    def coordinates(self) -> dict[str, float] | None:
+        # ai: review docstring
+        """The map center after the movement, in the view projection."""
+        out = (
+            self.data
+            .get('object', {})
+            .get('new', {})
+            .get('coordinates')
+        )
+        return out
+
+    @property
+    def zoom(self) -> float | None:
+        # ai: review docstring
+        """The zoom level after the movement."""
+        out = (
+            self.data
+            .get('object', {})
+            .get('new', {})
+            .get('zoom')
+        )
+        return out
+
+    @property
+    def extent(self) -> list[float] | None:
+        # ai: review docstring
+        """The new view bounds as `[min_x, min_y, max_x, max_y]`."""
+        out = (
+            self.data
+            .get('object', {})
+            .get('new', {})
+            .get('extent')
+        )
+        return out
+
+    def details(self) -> Iterator[tuple[str, object]]:
+        # ai: review docstring
+        """Include the final center, zoom and bounds reported by the map."""
+        yield from JupyterEvent.details(self)
+        for name in ('coordinates', 'zoom', 'extent'):
+            value = getattr(self, name)
+            if value is not None:
+                yield name, value
+
+
+@dataclass(kw_only=True, slots=True, repr=False)
+class ViewportV1Event(ViewportEvent):
+    schema: ClassVar[str] = 'https://schema.jupytergis.org/events/viewport/v1'

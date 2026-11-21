@@ -1,7 +1,7 @@
 from trail.jupyter.event import JupyterEvent
 from trail.jupyter.jupyter import Jupyter
 from trail.jupyter.layer import LayerEvent, LayerV1Event, Source, SourceEvent, SourceV1Event
-from trail.jupyter.page import DocumentEvent, DocumentV1Event
+from trail.jupyter.page import DocumentEvent, DocumentV1Event, ViewportEvent, ViewportV1Event
 
 __all__ = [
     'DocumentEvent',
@@ -13,4 +13,6 @@ __all__ = [
     'Source',
     'SourceEvent',
     'SourceV1Event',
+    'ViewportEvent',
+    'ViewportV1Event',
 ]

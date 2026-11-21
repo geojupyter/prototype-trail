@@ -8,15 +8,17 @@ from typing import ClassVar
 import jsonschema
 import pytest
 import yaml
+from prompt_toolkit.formatted_text import StyleAndTextTuples, fragment_list_to_text
 
 from trail import Trail
 from trail.asset import Asset
 from trail.cli.command import Query
+from trail.cli.console import Console
 from trail.cli.render import Renderer
 from trail.event import Event
 from trail.jupyter.event import JupyterEvent
 from trail.jupyter.layer import LayerEvent, LayerV1Event, SourceV1Event, _summary
-from trail.jupyter.page import DocumentV1Event
+from trail.jupyter.page import DocumentV1Event, ViewportV1Event
 from trail.jupyter.server import Server
 
 from .conftest import (
@@ -30,7 +32,7 @@ from .conftest import (
 
 @pytest.mark.parametrize(
     'name',
-    ['document', 'layer', 'source'],
+    ['document', 'layer', 'source', 'viewport'],
 )
 def test_schema_registry_and_roundtrip(
         name: str,
@@ -52,6 +54,16 @@ def test_schema_registry_and_roundtrip(
             old=source_reference_dict('a.geojson'),
             new=source_reference_dict('b.geojson'),
         )
+    else:
+        verb = 'moved'
+        obj['new'] = {
+            'coordinates': {
+                'x': 10,
+                'y': 20,
+            },
+            'zoom': 3.5,
+            'extent': [1, 2, 3, 4],
+        }
     payload = {
         'subject': '42',
         'verb': verb,
@@ -83,6 +95,89 @@ def test_schema_registry_and_roundtrip(
         assert isinstance(event, LayerEvent)
         assert event.layer == 'new'
         assert event.layer_id == 'layer-1'
+    elif name == 'viewport':
+        assert event.coordinates == {
+            'x': 10,
+            'y': 20,
+        }
+        assert event.zoom == 3.5
+        assert event.extent == [1, 2, 3, 4]
+
+
+def test_consecutive_viewports_record_render_and_reopen(
+        trail: Trail,
+        server: Server,
+        monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    printed: list[StyleAndTextTuples] = []
+
+    def collect_printed_rows(rows: list[StyleAndTextTuples]) -> None:
+        """Keep the rows the feed prints in `printed`."""
+        printed.extend(rows)
+
+    console = Console(trail, trail.dir.parent)
+    monkeypatch.setattr(console.feed, 'show', collect_printed_rows)
+    console.run.cursor = len(trail.events)
+    snapshots = [
+        {
+            'coordinates': {
+                'x': 0,
+                'y': 0,
+            },
+            'zoom': 0,
+            'extent': [-180, -90, 180, 90],
+        },
+        {
+            'coordinates': {
+                'x': 10,
+                'y': 20,
+            },
+            'zoom': 4.25,
+            'extent': [5, 15, 15, 25],
+        },
+    ]
+    recorded: list[ViewportV1Event] = []
+    first_rows: list[StyleAndTextTuples] = []
+    for snapshot in snapshots:
+        obj = {
+            'document_path': 'map.jGIS',
+            'new': snapshot,
+        }
+        payload = {
+            'schema_id': ViewportV1Event.schema,
+            'subject': '42',
+            'verb': 'moved',
+            'object': obj,
+        }
+        text = json.dumps(payload)
+        message = receive_and_record(server, text)
+        assert message.event is not None
+        event = message.event
+        assert isinstance(event, ViewportV1Event)
+        assert event.data['object']['new'] == snapshot
+        recorded.append(event)
+        assert len(trail.events.select('cls=ViewportV1Event')) == len(recorded)
+        assert console.run.drain()
+        assert printed[:len(first_rows)] == first_rows
+        if len(recorded) == 1:
+            first_rows = list(printed)
+
+    assert recorded[0].id != recorded[1].id
+    assert not console.run.drain()
+    output = '\n'.join(
+        fragment_list_to_text(row)
+        for row in printed
+    )
+    assert output.count('ViewportV1Event') == 2
+    assert 'zoom: 0' in output
+    assert 'zoom: 4.25' in output
+    reopened = Trail(trail.dir)
+    for event, snapshot in zip(recorded, snapshots, strict=True):
+        rebuilt = reopened.events[event.id]
+        assert isinstance(rebuilt, ViewportV1Event)
+        assert rebuilt.to_record() == event.to_record()
+        assert rebuilt.data['object']['new'] == snapshot
+
 
 def test_null_entry_and_unknown_schema_survive_replay(
         trail: Trail,
@@ -201,8 +296,6 @@ def test_schema_copies_match_installed_eventfeed() -> None:
     upstream = Path(core.__file__).parent / 'event_schemas'
     copies = Path(__file__).parent / 'schemas'
     for path in upstream.glob('*.yaml'):
-        if not (copies / path.name).is_file():
-            continue
         source = yaml.safe_load(path.read_text(encoding='utf-8'))
         copied = yaml.safe_load((copies / path.name).read_text(encoding='utf-8'))
         assert copied == source
@@ -211,6 +304,7 @@ def test_schema_copies_match_installed_eventfeed() -> None:
 def test_classes_are_registered_before_replay() -> None:
     assert Event.classes['DocumentV1Event'] is DocumentV1Event
     assert Event.classes['LayerV1Event'] is LayerV1Event
+    assert Event.classes['ViewportV1Event'] is ViewportV1Event
     assert Event.classes['SourceV1Event'] is SourceV1Event
 
 
@@ -222,6 +316,25 @@ def test_query_preserves_payload_paths_and_resolves_entry_paths(
     query = Query(trail.events, trail.dir.parent)
     assert query('data.object.document_path=map.jGIS').ids == [message.event.id]
     assert query('cls=JupyterEvent entry.path=map.jGIS').ids == [message.event.id]
+
+
+def test_captured_server_feed_replays_in_trail(
+        trail: Trail,
+        server: Server,
+) -> None:
+    path = Path(__file__).parent / 'fixtures' / 'focus.json'
+    messages = json.loads(path.read_text(encoding='utf-8'))
+    for payload in messages:
+        message = receive_and_record(server, json.dumps(payload))
+        assert message.event is not None
+        schema_id = payload.pop('schema_id')
+        event = message.event
+        assert event.schema == schema_id
+        assert event.data == payload
+    assert len(trail.events.select('cls=JupyterEvent')) == 10
+    assert len(trail.events.select('cls=DocumentEvent is_focus=true')) == 5
+    reopened = Trail(trail.dir)
+    assert reopened.events.ids == trail.events.ids
 
 
 @pytest.mark.parametrize(('local', 'expected'), [(True, True), (False, False), (None, None)])
