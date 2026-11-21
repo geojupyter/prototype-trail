@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -9,9 +10,10 @@ import pytest
 from trail import Trail
 from trail.asset import Asset
 from trail.cli.render import Renderer
-from trail.event import AddAssetEvent
+from trail.event import AddAssetEvent, FileAccessEvent
 from trail.jupyter.layer import LayerEvent, LayerV1Event, SourceV1Event
 from trail.jupyter.message import Message
+from trail.jupyter.notebook import ContentsServiceV1Event
 from trail.jupyter.page import DocumentV1Event, ModeV1Event
 from trail.jupyter.server import JSON, Secret, Server
 
@@ -378,7 +380,6 @@ def test_source_update_links_old_and_new(
     assert event.new is None
 
 
-
 def test_source_follows_a_known_rename(
         trail: Trail,
         server: Server,
@@ -525,3 +526,120 @@ def test_mode_and_focus_share_page_order(
     reopened = Trail(trail.dir)
     replayed = reopened.jupyter.focus(server=server.json.url, frontend_id='page-1')
     assert replayed.ids == events.ids
+
+
+def contents_save_event_json(path: str = 'map.jGIS') -> str:
+    """The JSON text of the contents service event for a save of `path`."""
+    payload = {
+        'schema_id': ContentsServiceV1Event.schema,
+        'action': 'save',
+        'path': path,
+    }
+    out = json.dumps(payload)
+    return out
+
+
+def build_map_file_access_event(
+        trail: Trail,
+        event_type: str,
+        started: float,
+        ended: float,
+) -> FileAccessEvent:
+    """A FileAccessEvent of `map.jGIS` from `started` to `ended`. It is not logged."""
+    path = trail.dir.parent / 'map.jGIS'
+    event = FileAccessEvent(
+        src_path=str(path),
+        event_type=event_type,
+        timestamp=datetime.fromtimestamp(ended, UTC),
+        started=datetime.fromtimestamp(started, UTC),
+    )
+    event.entry = trail.assets[path]
+    return event
+
+
+def test_saves_of_one_file_are_one_run(
+        trail: Trail,
+        server: Server,
+) -> None:
+    session = trail.jupyter.session
+    messages = [
+        receive_and_record(server, contents_save_event_json(), at=at)
+        for at in (1000, 1001, 1020)
+    ]
+    event = messages[0].event
+    assert isinstance(event, ContentsServiceV1Event)
+    assert all(message.event is event for message in messages)
+    assert len(trail.events.select('cls=ContentsServiceV1Event')) == 0
+    late: Message = receive_and_record(
+        server,
+        contents_save_event_json(),
+        at=1020 + session.run_gap + 1,
+    )
+    [first] = trail.events.select('cls=ContentsServiceV1Event')
+    assert first.saves == 3
+    assert first.started.timestamp() == 1000
+    assert first.timestamp.timestamp() == 1020
+    assert {message.event.id for message in messages} == {first.id}
+    assert late.event.saves == 1
+    session.close_runs()
+    assert [event.saves for event in trail.events.select('cls=ContentsServiceV1Event')] == [3, 1]
+    assert server.counts.recorded == 2
+    rows = dict(first.details())
+    assert rows['verb'] == 'saved'
+    assert rows['saves'] == 3
+    reopened = Trail(trail.dir)
+    assert reopened.events[first.id].to_record() == first.to_record()
+
+
+def test_a_file_session_a_save_explains_joins_its_run(
+        trail: Trail,
+        server: Server,
+) -> None:
+    session = trail.jupyter.session
+    receive_and_record(server, contents_save_event_json(), at=1000)
+    assert session.claim(build_map_file_access_event(trail, 'modified', 999.998, 1000.002))
+    # a read back by the room a moment later belongs to the same save
+    assert session.claim(build_map_file_access_event(trail, 'opened', 1000.1, 1000.1))
+    # another program's write five seconds later stays its own record
+    assert not session.claim(build_map_file_access_event(trail, 'modified', 1005, 1005.1))
+    # a creation is never folded into a save
+    assert not session.claim(build_map_file_access_event(trail, 'created', 999.9, 1000))
+    session.close_runs()
+    [run] = trail.events.select('cls=ContentsServiceV1Event')
+    assert run.writes == 2
+
+
+def test_the_watchdog_offers_file_sessions_to_save_runs(
+        trail: Trail,
+        server: Server,
+) -> None:
+    trail.watchdog.observers.append(trail.jupyter.session.claim)
+    receive_and_record(server, contents_save_event_json(), at=1000)
+    session = trail.watchdog.session
+    session.prepare(asyncio.new_event_loop())
+    path = str(trail.dir.parent / 'map.jGIS')
+    for offset, event_type in [(0, 'opened'), (0.001, 'modified'), (0.002, 'closed')]:
+        session._add_fold(path, event_type, 1000 + offset)
+    session._add_fold(path, 'opened', 1050)
+    session._add_fold(path, 'modified', 1050.1)
+    session._end_folds()
+    session.loop.close()
+    trail.jupyter.session.close_runs()
+    folded = trail.events.select('cls=FileAccessEvent')
+    assert [event.timestamp.timestamp() for event in folded] == [pytest.approx(1050.1)]
+    [run] = trail.events.select('cls=ContentsServiceV1Event')
+    assert run.writes == 1
+
+
+def test_a_run_of_an_untracked_file_is_dropped(
+        trail: Trail,
+        server: Server,
+) -> None:
+    session = trail.jupyter.session
+    message = receive_and_record(server, contents_save_event_json(), at=1000)
+    trail.offtrail(trail.dir.parent / 'map.jGIS')
+    session.close_runs()
+    assert len(trail.events.select('cls=ContentsServiceV1Event')) == 0
+    assert message.skip_reason == 'offtrailed'
+    assert message.event is None
+    assert server.counts.skipped['offtrailed'] == 1

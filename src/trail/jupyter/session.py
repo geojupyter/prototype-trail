@@ -2,14 +2,20 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from functools import cached_property
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from trail.jupyter.message import SkipReason
 from trail.jupyter.server import Servers
 from trail.session import Session
 
 if TYPE_CHECKING:
+    from trail.event import FileAccessEvent
     from trail.jupyter.jupyter import Jupyter
+    from trail.jupyter.message import _Run
+    from trail.jupyter.notebook import ContentsServiceV1Event
 
 
 class JupyterSession(Session):
@@ -21,11 +27,22 @@ class JupyterSession(Session):
     interval = 2.0
     # discovery task of the current run, or None
     task: asyncio.Task[None] | None = None
+    # seconds without a save after which a run of saves of one file is logged
+    run_gap = 30.0
+    # seconds around a save within which a file session on its path belongs to it
+    window = 0.25
 
     @cached_property
     def servers(self) -> Servers:
         """The Jupyter servers of the run."""
         out = Servers(self)
+        return out
+
+    @cached_property
+    def runs(self) -> dict[Path, _Run]:
+        # ai: review docstring
+        """Open run of saves, by file path."""
+        out = {}
         return out
 
     @property
@@ -56,6 +73,8 @@ class JupyterSession(Session):
             return False
         self.pid = os.getpid()
         self.is_started = True
+        # offer the file sessions of Jupyter's saves to their save runs
+        self._trail.watchdog.observers.append(self.claim)
         try:
             self.task = loop.create_task(self.run(), name='jupyter-discovery')
             self.servers.refresh()
@@ -65,11 +84,15 @@ class JupyterSession(Session):
         return True
 
     async def run(self) -> None:
-        """Refresh server discovery at each interval until the session stops."""
+        # ai: review docstring
+        """
+        Refresh server discovery and close idle save runs each interval until the session stops.
+        """
         try:
             while True:
                 await asyncio.sleep(self.interval)
                 self.servers.refresh()
+                self.close_runs(before=time.time() - self.run_gap)
         finally:
             if self.task is asyncio.current_task():
                 self.close()
@@ -93,7 +116,16 @@ class JupyterSession(Session):
         try:
             for server in self.servers.values():
                 server.close('stopped')
+            # end the file sessions of the last saves, so their runs get them before being logged
+            watchdog = self._trail.watchdog.session
+            if watchdog:
+                for path in list(self.runs):
+                    watchdog.end_fold(str(path))
+            self.close_runs()
         finally:
+            observers = self._trail.watchdog.observers
+            if self.claim in observers:
+                observers.remove(self.claim)
             self._trail.lock.release(self)
 
     async def stop(self) -> None:
@@ -113,3 +145,76 @@ class JupyterSession(Session):
             tasks.append(self.task)
         self.close()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _close_run(self, path: Path) -> ContentsServiceV1Event | None:
+        # ai: review docstring
+        """
+        Log the open run of a file as one event.
+
+        Skips its saves if the file is no longer tracked.
+
+        Returns:
+            The logged event, or None if there is no open run or its saves were skipped.
+        """
+        run = self.runs.pop(path, None)
+        if run is None:
+            return None
+        event = run.event
+        asset = event.entry
+        if (
+            asset is None
+            or self._trail.assets.id2entry.get(asset.id) is not asset
+        ):
+            for message in run.messages:
+                message.skip_reason = SkipReason.OFFTRAILED
+                message.event = None
+            run.server.counts.skipped[SkipReason.OFFTRAILED] += len(run.messages)
+            return None
+        event.path = str(asset.path)
+        event.apply(self._trail)
+        run.server.counts.recorded += 1
+        return event
+
+    def close_runs(self, before: float | None = None) -> None:
+        # ai: review docstring
+        """
+        Close the open runs.
+
+        Args:
+            before:
+                Close only the runs whose last save is at or before this time, in seconds since the
+                epoch. None closes every run.
+        """
+        due = [
+            path
+            for path, run in self.runs.items()
+            if (
+                before is None
+                or run.saves[-1] <= before
+            )
+        ]
+        for path in due:
+            self._close_run(path)
+
+    def claim(self, event: FileAccessEvent) -> bool:
+        # ai: review docstring
+        """
+        Whether a run of saves explains a file session.
+
+        If so, the run counts the session, and the session is not logged.
+        """
+        if event.event_type not in ('modified', 'opened'):
+            return False
+        run = self.runs.get(Path(event.src_path))
+        if run is None:
+            return False
+        start = event.started.timestamp() - self.window
+        end = event.timestamp.timestamp() + self.window
+        is_explained = any(
+            start <= at <= end
+            for at in run.saves
+        )
+        if not is_explained:
+            return False
+        run.event.writes += 1
+        return True

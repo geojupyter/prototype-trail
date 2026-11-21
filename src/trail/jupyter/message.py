@@ -13,10 +13,12 @@ from trail import fmt
 from trail.asset import Asset
 from trail.details import Detailed
 from trail.jupyter.event import JupyterEvent
+from trail.jupyter.notebook import ContentsServiceV1Event
 
 if TYPE_CHECKING:
     from trail.jupyter.server import Server
 
+# schema id prefix of JupyterGIS messages
 PREFIX = 'https://schema.jupytergis.org/events/'
 
 
@@ -40,6 +42,8 @@ class SkipReason(StrEnum):
     FILE_MISSING = 'file missing'
     # message repeats a delivery that was already recorded
     DUPLICATE_DELIVERY = 'duplicate delivery'
+    # contents service message is not a save of a tracked file
+    UNTRACKED_CONTENTS = 'untracked contents'
     # recording raised an error
     RECORD_ERROR = 'record error'
 
@@ -89,7 +93,7 @@ class Message(Detailed):
 
         Returns:
             None if the text is not a JSON object with a schema id, or if the schema is not a
-            JupyterGIS one. Otherwise the message.
+            JupyterGIS or contents service one. Otherwise the message.
         """
         server.counts.received += 1
         try:
@@ -102,7 +106,10 @@ class Message(Detailed):
         except (ValueError, TypeError, KeyError):
             server.counts.skipped[SkipReason.INVALID_MESSAGE] += 1
             return None
-        if not schema.startswith(PREFIX):
+        if (
+                not schema.startswith(PREFIX)
+                and schema != ContentsServiceV1Event.schema
+        ):
             server.counts.other[schema] += 1
             return None
         if at is None:
@@ -141,14 +148,18 @@ class Message(Detailed):
     def record(self) -> None:
         # ai: review docstring
         """
-        Record the message as an event, or skip it with a reason.
+        Record a JupyterGIS message as an event, or add a contents service save to a run of saves.
 
-        Counts a skip on the server. Keeps the message in `server.messages` unless it is unsaved or
-        outside the server root or the project. Passes a kept message to `Jupyter.on_message`.
+        A message that cannot be recorded or added is skipped with a reason. Counts a skip on the
+        server. Keeps the message in `server.messages` unless it is unsaved, outside the server root
+        or the project, or untracked contents. Passes a kept message to `Jupyter.on_message`.
         """
         server = self.server
         try:
-            self._record()
+            if self.schema.startswith(PREFIX):
+                self._record()
+            else:
+                self._observe()
         except (ValueError, TypeError, KeyError, AttributeError):
             self.skip_reason = SkipReason.INVALID_PAYLOAD
         if self.skip_reason:
@@ -157,6 +168,7 @@ class Message(Detailed):
                 SkipReason.OUTSIDE_PROJECT,
                 SkipReason.OUTSIDE_ROOT,
                 SkipReason.UNSAVED,
+                SkipReason.UNTRACKED_CONTENTS,
         ):
             return
         server.messages.append(self)
@@ -287,6 +299,75 @@ class Message(Detailed):
             while len(messages.deliveries) > messages.delivery_limit:
                 messages.deliveries.popitem(last=False)
 
+    def _observe(self) -> None:
+        # ai: review docstring
+        """
+        Add a contents service save of a tracked file to its run, and skip anything else.
+
+        Raises:
+            TypeError:
+                The message has no string `path`.
+        """
+        server = self.server
+        trail = server.servers.session._trail
+        data = self.data
+        document_path = data.get('path')
+        if not isinstance(document_path, str):
+            raise TypeError('Expected a contents path')
+        path = server.local_path(document_path)
+        if path is None:
+            self.skip_reason = SkipReason.OUTSIDE_ROOT
+            return
+        asset = trail.assets.get(path)
+        if (
+                data.get('action') != 'save'
+                or asset is None
+        ):
+            self.skip_reason = SkipReason.UNTRACKED_CONTENTS
+            return
+        self.path = str(path)
+        self._save(asset)
+
+    def _save(self, asset: Asset) -> None:
+        # ai: review docstring
+        """
+        Add a save to the open run of a tracked file.
+
+        A gap longer than `run_gap` closes the open run and starts a new one.
+        """
+        server = self.server
+        session = server.servers.session
+        at = self.timestamp.timestamp()
+        run = session.runs.get(asset.path)
+        if (
+                run is not None
+                and at - run.saves[-1] > session.run_gap
+        ):
+            session._close_run(asset.path)
+            run = None
+        if run is None:
+            event = ContentsServiceV1Event(
+                data=self.data,
+                server=server.json.url,
+                path=self.path,
+                timestamp=self.timestamp,
+                started=self.timestamp,
+                saves=0,
+            )
+            event.entry = asset
+            run = _Run(
+                event=event,
+                server=server,
+                saves=[],
+                messages=[],
+            )
+            session.runs[asset.path] = run
+        run.saves.append(at)
+        run.messages.append(self)
+        run.event.saves += 1
+        run.event.timestamp = self.timestamp
+        self.event = run.event
+
 
 class Messages(list[Message]):
     # ai: review docstring
@@ -317,3 +398,18 @@ class Messages(list[Message]):
         """Show each message and what became of it."""
         out = fmt.items(type(self).__name__, self)
         return out
+
+
+@dataclass(slots=True, kw_only=True, eq=False)
+class _Run:
+    # ai: review docstring
+    """The saves of one tracked file, logged as one event when the run closes."""
+
+    # the event the run becomes
+    event: ContentsServiceV1Event
+    # the server that reported the saves
+    server: Server
+    # epoch seconds of each save
+    saves: list[float]
+    # the message of each save, skipped if the run is dropped
+    messages: list[Message]

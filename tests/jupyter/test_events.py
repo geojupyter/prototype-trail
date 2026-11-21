@@ -19,6 +19,7 @@ from trail.event import Event
 from trail.jupyter.event import JupyterEvent
 from trail.jupyter.layer import LayerEvent, LayerV1Event, SourceV1Event, _summary
 from trail.jupyter.message import Message
+from trail.jupyter.notebook import ContentsServiceV1Event
 from trail.jupyter.page import DocumentV1Event, ModeV1Event, ViewportV1Event
 from trail.jupyter.server import Server
 
@@ -34,7 +35,7 @@ from .conftest import (
 
 @pytest.mark.parametrize(
     'name',
-    ['document', 'layer', 'source', 'mode', 'viewport'],
+    ['document', 'layer', 'source', 'mode', 'viewport', 'contents_service'],
 )
 def test_schema_registry_and_roundtrip(
         name: str,
@@ -43,37 +44,43 @@ def test_schema_registry_and_roundtrip(
 ) -> None:
     path = Path(__file__).parent / 'schemas' / f'{name}_v1.yaml'
     schema = yaml.safe_load(path.read_text(encoding='utf-8'))
-    obj = {'document_path': 'map.jGIS'}
-    if name == 'document':
-        verb = 'opened'
-    elif name == 'layer':
-        verb = 'updated'
-        obj.update(layer_id='layer-1', old={'name': 'old'}, new={'name': 'new'})
-    elif name == 'source':
-        verb = 'updated'
-        obj.update(
-            source_id='S1',
-            old=source_reference_dict('a.geojson'),
-            new=source_reference_dict('b.geojson'),
-        )
-    elif name == 'mode':
-        verb = 'changed'
-        obj.update(mode='identifying', previous='panning')
-    else:
-        verb = 'moved'
-        obj['new'] = {
-            'coordinates': {
-                'x': 10,
-                'y': 20,
-            },
-            'zoom': 3.5,
-            'extent': [1, 2, 3, 4],
+    if name == 'contents_service':
+        payload = {
+            'action': 'save',
+            'path': 'map.jGIS',
         }
-    payload = {
-        'subject': '42',
-        'verb': verb,
-        'object': obj,
-    }
+    else:
+        obj = {'document_path': 'map.jGIS'}
+        if name == 'document':
+            verb = 'opened'
+        elif name == 'layer':
+            verb = 'updated'
+            obj.update(layer_id='layer-1', old={'name': 'old'}, new={'name': 'new'})
+        elif name == 'source':
+            verb = 'updated'
+            obj.update(
+                source_id='S1',
+                old=source_reference_dict('a.geojson'),
+                new=source_reference_dict('b.geojson'),
+            )
+        elif name == 'mode':
+            verb = 'changed'
+            obj.update(mode='identifying', previous='panning')
+        else:
+            verb = 'moved'
+            obj['new'] = {
+                'coordinates': {
+                    'x': 10,
+                    'y': 20,
+                },
+                'zoom': 3.5,
+                'extent': [1, 2, 3, 4],
+            }
+        payload = {
+            'subject': '42',
+            'verb': verb,
+            'object': obj,
+        }
     payload['future_field'] = {'nested': [1, 2, 3]}
     jsonschema.validate(payload, schema)
     capsule = dict(
@@ -82,7 +89,11 @@ def test_schema_registry_and_roundtrip(
     )
     text = json.dumps(capsule)
     message = receive_and_record(server, text, at=1000)
-    assert message.event is not None
+    if name == 'contents_service':
+        # a save joins a run, which is logged once the saves stop
+        assert message.event not in trail.events
+        trail.jupyter.session.close_runs()
+    assert message.event in trail.events
     event = message.event
     assert isinstance(event, JupyterEvent)
     assert type(event) is JupyterEvent.registry[schema['$id']]
@@ -310,6 +321,7 @@ def test_classes_are_registered_before_replay() -> None:
     assert Event.classes['DocumentV1Event'] is DocumentV1Event
     assert Event.classes['LayerV1Event'] is LayerV1Event
     assert Event.classes['ViewportV1Event'] is ViewportV1Event
+    assert Event.classes['ContentsServiceV1Event'] is ContentsServiceV1Event
     assert Event.classes['SourceV1Event'] is SourceV1Event
     assert Event.classes['ModeV1Event'] is ModeV1Event
 
@@ -408,7 +420,6 @@ def test_mode_labels_and_selection(
     assert Renderer.verb(event) == 'changed'
     assert list(trail.events.select('mode=identifying')) == [event]
     assert trail.events.select('previous=identifying').ids == [second.event.id]
-
 
 
 def test_baseline_history_replays(
