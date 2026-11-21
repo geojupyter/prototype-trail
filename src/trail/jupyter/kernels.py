@@ -46,6 +46,42 @@ def _moment(header: dict[str, Any]) -> datetime:
     return out
 
 
+def _history_request(identifier: str) -> str:
+    # ai: review docstring
+    """
+    Return the text of a request for the inputs of the kernel's current session.
+
+    Args:
+        identifier:
+            Message ID of the request. The reply names it as its parent.
+    """
+    # the inputs of the kernel's current session, as typed
+    header = {
+        'msg_id': identifier,
+        'msg_type': 'history_request',
+        'session': uuid4().hex,
+        'username': 'trail',
+        'version': '5.3',
+        'date': datetime.now(UTC).isoformat(),
+    }
+    message = {
+        'header': header,
+        'parent_header': {},
+        'metadata': {},
+        'content': {
+            'output': False,
+            'raw': True,
+            'hist_access_type': 'range',
+            'session': 0,
+            'start': 1,
+            'stop': None,
+        },
+        'channel': 'shell',
+    }
+    out = json.dumps(message)
+    return out
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Request:
     # ai: review docstring
@@ -104,6 +140,8 @@ class _Kernel:
     session: str = ''
     # running executions, by request id
     executions: dict[str, _Execution] = field(default_factory=dict)
+    # the id of Trail's own history request, whose reply lists the inputs Trail missed
+    history: str = ''
     # task listening to the channels
     task: asyncio.Task[None] | None = None
     # open channels connection
@@ -358,6 +396,9 @@ class Kernels(Node):
                 )
                 socket = await websocket_connect(request, max_message_size=64 * 1024 * 1024)
                 kernel.socket = socket
+                # ask for the inputs that ran before Trail was listening
+                kernel.history = uuid4().hex
+                socket.write_message(_history_request(kernel.history))
                 while True:
                     text = await socket.read_message()
                     if text is None:
@@ -401,6 +442,15 @@ class Kernels(Node):
             message.get('parent_header')
             or {}
         )
+        if (
+            message.get('channel') == 'shell'
+            and header.get('msg_type') == 'history_reply'
+            and kernel.history
+            and parent.get('msg_id') == kernel.history
+        ):
+            kernel.history = ''
+            self._recover(kernel, message)
+            return None
         if message.get('channel') != 'iopub':
             return None
         session = header.get('session')
@@ -476,6 +526,77 @@ class Kernels(Node):
             out = self._log(kernel, execution, verb, at)
             return out
         return None
+
+    def _recover(
+            self,
+            kernel: _Kernel,
+            reply: dict[str, Any],
+    ) -> list[ExecutionEvent]:
+        # ai: review docstring
+        """
+        Log the inputs a kernel ran while Trail was not listening.
+
+        Skips inputs that are already logged or still running.
+
+        Returns:
+            The `recovered` events that were logged.
+        """
+        # history keeps no time, outcome, notebook or cell. The kernel's current documents are
+        # kept as context, but they do not show which one ran an input
+        session = (
+            reply.get('header')
+            or {}
+        ).get('session')
+        entries = (
+            (
+                reply.get('content')
+                or {}
+            ).get('history')
+            or []
+        )
+        if not isinstance(session, str):
+            return []
+        logged = {
+            event.execution_count
+            for event in self._trail.events
+            if isinstance(event, ExecutionEvent)
+            and event.data.get('kernel_session') == session
+        }
+        running = {
+            execution.execution_count
+            for execution in kernel.executions.values()
+        }
+        recovered = []
+        for entry in entries:
+            if (
+                not isinstance(entry, list)
+                or len(entry) < 3
+                or type(entry[1]) is not int
+            ):
+                continue
+            count = entry[1]
+            if (
+                count in logged
+                or count in running
+            ):
+                continue
+            data = {
+                'verb': 'recovered',
+                'kernel_id': kernel.id,
+                'kernel_session': session,
+                'request_id': None,
+                'execution_count': count,
+                'code': str(entry[2]),
+                'paths': list(kernel.paths),
+                'cell_id': None,
+            }
+            event = ExecutionEvent(
+                data=data,
+                server=kernel.server.json.url,
+            )
+            event.apply(self._trail)
+            recovered.append(event)
+        return recovered
 
     def _start(
             self,

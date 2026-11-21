@@ -326,3 +326,66 @@ def test_saves_through_the_server_are_one_record_with_their_writes(
         and event.event_type == 'modified'
     ]
     assert rewrites == []
+
+
+def test_executions_before_trail_listened_are_recovered(
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = make_project_with_notebook(tmp_path)
+    monkeypatch.setattr(JupyterSession, 'interval', 0.2)
+    trail = Trail(root)
+
+    async def run(url: str) -> None:
+        await wait_until_server_answers(url)
+        session = await request_jupyter_server(
+            f'{url}api/sessions',
+            'POST',
+            {'path': 'analysis.ipynb', 'type': 'notebook', 'name': '', 'kernel': {'name': 'python3'}},
+        )
+        kernel_id = session['kernel']['id']
+        host = url.removeprefix('http://')
+        channels = f'ws://{host}api/kernels/{kernel_id}/channels?session_id={uuid4().hex}'
+        request = HTTPRequest(channels, headers={'Authorization': f'token {TOKEN}'})
+        client = await websocket_connect(request)
+        # two cells run before Trail listens to the kernel
+        for code in ('x = 1', 'y = x + 1'):
+            client.write_message(kernel_execute_request_json(code, 'cell', uuid4().hex))
+            while True:
+                reply = json.loads(await client.read_message())
+                if reply['header']['msg_type'] == 'execute_reply':
+                    break
+        trail.jupyter.connect(url=url, token=TOKEN, root=root)
+        async with trail.jupyter.session:
+            await wait_until(
+                lambda: len(trail.events.select('cls=ExecutionEvent verb=recovered')) == 2,
+            )
+            client.write_message(kernel_execute_request_json('z = y * 2', 'cell-c', uuid4().hex))
+            await wait_until(
+                lambda: len(trail.events.select('cls=ExecutionEvent verb=completed')) == 1,
+            )
+        # a later run of Trail asks again and logs nothing twice
+        reopened = Trail(root)
+        reopened.jupyter.connect(url=url, token=TOKEN, root=root)
+        async with reopened.jupyter.session:
+            kernels = reopened.jupyter.session.kernels
+            await wait_until(
+                lambda: getattr(kernels.data.get((url, kernel_id)), 'socket', None) is not None,
+            )
+            await wait_until(lambda: not kernels.data[url, kernel_id].history)
+        client.close()
+
+    with running_jupyter_server(root) as url:
+        asyncio.run(run(url))
+    reopened = Trail(root)
+    logged = [
+        (event.verb, event.execution_count, event.code)
+        for event in reopened.events
+        if isinstance(event, ExecutionEvent)
+    ]
+    assert logged == [
+        ('recovered', 1, 'x = 1'),
+        ('recovered', 2, 'y = x + 1'),
+        ('started', 3, 'z = y * 2'),
+        ('completed', 3, 'z = y * 2'),
+    ]

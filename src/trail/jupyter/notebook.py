@@ -14,8 +14,8 @@ class ExecutionEvent(JupyterEvent):
     """
     One execution of code in a kernel.
 
-    `Kernels` builds it from the kernel's messages. The verbs are `started`, `completed` and
-    `errored`.
+    `Kernels` builds it from the kernel's messages. The verbs are `started`, `completed`,
+    `errored` and `recovered`.
     """
 
     schema: ClassVar[str] = 'trail/notebook-execution/v1'
@@ -92,7 +92,7 @@ class ExecutionEvent(JupyterEvent):
         yield from JupyterEvent.details(self)
         if self.execution_count is not None:
             yield 'execution_count', self.execution_count
-        if self.verb == 'started':
+        if self.verb in ('started', 'recovered'):
             lines = (
                 self.code.splitlines()
                 or ['']

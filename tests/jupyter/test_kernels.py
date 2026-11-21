@@ -327,3 +327,58 @@ def test_a_started_record_waits_briefly_for_the_page(
         ('started', 'b', None),
         ('completed', 'b', None),
     ]
+
+
+def kernel_history_reply_json(
+        request: str,
+        entries: list[list[object]],
+        session: str = 'S1',
+) -> str:
+    """The JSON text of a kernel's reply to the history request `request`."""
+    payload = {
+        'channel': 'shell',
+        'header': {'msg_type': 'history_reply', 'session': session},
+        'parent_header': {'msg_type': 'history_request', 'msg_id': request},
+        'content': {'status': 'ok', 'history': entries},
+    }
+    out = json.dumps(payload)
+    return out
+
+
+def test_history_recovers_the_inputs_trail_missed(
+        trail: Trail,
+        server: Server,
+        kernels: Kernels,
+) -> None:
+    write_and_track_empty_notebook(trail, 'a.ipynb')
+    kernels._update(server, [{'path': 'a.ipynb', 'kernel': {'id': 'K1', 'name': 'python3'}}])
+    kernel = kernels.data[server.json.url, 'K1']
+    kernel.session = 'S1'
+    # execution 2 was seen live
+    kernels._receive(kernel, iopub_message_json('status', 'R2', execution_state='busy'))
+    kernels._receive(kernel, iopub_message_json('execute_input', 'R2', code='b', execution_count=2))
+    kernels._receive(kernel, iopub_message_json('status', 'R2', execution_state='idle'))
+    kernel.history = 'H1'
+    entries = [[0, 1, 'a'], [0, 2, 'b'], [0, 3, 'c'], ['bad']]
+    # a reply to another client's request is not Trail's
+    assert kernels._receive(kernel, kernel_history_reply_json('other', entries)) is None
+    assert len(execution_events_in_log(trail)) == 2
+    kernels._receive(kernel, kernel_history_reply_json('H1', entries))
+    recovered = trail.events.select('cls=ExecutionEvent verb=recovered')
+    assert [(event.execution_count, event.code) for event in recovered] == [(1, 'a'), (3, 'c')]
+    for event in recovered:
+        # history does not say which notebook ran an input
+        assert event.entry is None
+        assert event.data['paths'] == ['a.ipynb']
+        assert dict(event.details())['code'] == event.code
+    # the request was answered once
+    kernels._receive(kernel, kernel_history_reply_json('H1', entries))
+    assert len(trail.events.select('cls=ExecutionEvent verb=recovered')) == 2
+    # a later Trail asking the same kernel finds them in the log
+    reopened = Trail(trail.dir)
+    later = reopened.jupyter.session.kernels
+    later._update(server, [{'path': 'a.ipynb', 'kernel': {'id': 'K1', 'name': 'python3'}}])
+    again = later.data[server.json.url, 'K1']
+    again.history = 'H2'
+    later._receive(again, kernel_history_reply_json('H2', entries))
+    assert len(reopened.events.select('cls=ExecutionEvent verb=recovered')) == 2
