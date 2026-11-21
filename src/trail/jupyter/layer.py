@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from trail import fmt
 from trail.event import Event
@@ -163,7 +163,9 @@ class LayerEvent(JupyterEvent):
     # ai: review docstring
     """A layer added, updated or removed in a map."""
 
-    selectable: ClassVar[tuple[str, ...]] = ('verb', 'layer_id', 'layer', 'is_local')
+    selectable: ClassVar[tuple[str, ...]] = (
+        'verb', 'layer_id', 'layer', 'is_local',
+    )
 
     # data file Trail found for the layer's source, or None if it found none
     source: Source | None = field(default=None, repr=False)
@@ -239,6 +241,27 @@ class LayerEvent(JupyterEvent):
         out = value.get('name')
         return out
 
+    @property
+    def changes(self) -> list[str]:
+        # ai: review docstring
+        """
+        A phrase for each field an update changed, apart from symbology and source.
+
+        Empty for other actions.
+        """
+        if self.verb != 'updated':
+            return []
+        obj = self.data.get('object', {})
+        old = obj.get('old', {})
+        new = obj.get('new', {})
+        out = _field_changes(old, new, skip=('parameters',))
+        out += _field_changes(
+            old.get('parameters', {}),
+            new.get('parameters', {}),
+            skip=('symbologyState', 'source'),
+        )
+        return out
+
     def details(self) -> Iterator[tuple[str, object]]:
         # ai: review docstring
         """Include the layer's origin, identity and data source when known."""
@@ -250,6 +273,8 @@ class LayerEvent(JupyterEvent):
             yield 'layer_id', self.layer_id
         if self.layer is not None:
             yield 'layer', self.layer
+        for change in self.changes:
+            yield 'change', change
         value = (
             self.data
             .get('object', {})
@@ -257,6 +282,59 @@ class LayerEvent(JupyterEvent):
         )
         yield from Source.details_for('source', self.source, value)
         # todo: drop replicas reported by other views once locality is trusted
+
+
+# types shown by value
+PLAIN = (str, int, float, bool, type(None))
+
+
+def _plain(value: object) -> str:
+    # ai: review docstring
+    """Render a field value for the change summary, with quotes around strings."""
+    if isinstance(value, str):
+        out = repr(value)
+    else:
+        out = str(value)
+    return out
+
+
+def _field_changes(
+        old: dict[str, Any],
+        new: dict[str, Any],
+        skip: tuple[str, ...] = (),
+) -> list[str]:
+    # ai: review docstring
+    """
+    Return one phrase per field that differs between two versions of a layer.
+
+    Returns:
+        `name` and `visible` come first, then the other fields by name. A plain value gives the
+        old and new values, or says set or removed. A nested value only says changed.
+    """
+
+    def order(name: str) -> tuple[bool, str]:
+        out = (name not in ('name', 'visible'), name)
+        return out
+
+    names = sorted({*old, *new} - {*skip}, key=order)
+    out = []
+    for name in names:
+        before = old.get(name)
+        after = new.get(name)
+        if before == after:
+            continue
+        if (
+            not isinstance(before, PLAIN)
+            or not isinstance(after, PLAIN)
+        ):
+            out.append(f'{name} changed')
+        elif name not in old:
+            out.append(f'{name} set to {_plain(after)}')
+        elif name not in new:
+            out.append(f'{name} removed')
+        else:
+            out.append(f'{name} {_plain(before)} → {_plain(after)}')
+    return out
 
 
 def _summary(value: object) -> str | None:

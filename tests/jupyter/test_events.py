@@ -259,3 +259,36 @@ def test_baseline_history_replays(
     assert reopened.events.ids == trail.events.ids
     for event in trail.events.select('cls=JupyterEvent'):
         assert reopened.events[event.id].to_record() == event.to_record()
+
+
+def load_captured_symbology_updates() -> list[LayerV1Event]:
+    """The layer updates of a symbology dialog session in `fixtures/symbology.json`."""
+    # grammar-panel edits made in the symbology dialog of examples/earthquakes.jGIS, each closed
+    # with Ok: add mag > 5, add has felt and switch to any, remove both, Ok without a change
+    path = Path(__file__).parent / 'fixtures' / 'symbology.json'
+    messages = json.loads(path.read_text(encoding='utf-8'))
+    out = []
+    for data in messages:
+        data.pop('schema_id')
+        out.append(LayerV1Event(data=data))
+    return out
+
+
+def test_other_layer_fields_are_described() -> None:
+    *_, unchanged = load_captured_symbology_updates()
+    data = json.loads(json.dumps(unchanged.data))
+    new = data['object']['new']
+    new['name'] = 'Large earthquakes'
+    new['visible'] = False
+    new['filters'] = {'logicalOp': 'any', 'appliedFilters': []}
+    new['parameters']['opacity'] = 0.4
+    event = LayerV1Event(data=data)
+    changes = [value for name, value in event.details() if name == 'change']
+    assert changes == [
+        "name 'Earthquakes' → 'Large earthquakes'",
+        'visible True → False',
+        'filters changed',
+        'opacity 1 → 0.4',
+    ]
+    # the symbology and the source are described by their own rows
+    assert unchanged.changes == []
