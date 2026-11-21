@@ -52,6 +52,224 @@
   },
   {
     "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "1928399274",
+    "verb": "updated",
+    "local": true,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "layer-crossings",
+      "old": {
+        "name": "crossings",
+        "type": "VectorLayer",
+        "visible": true,
+        "parameters": {
+          "source": "src-crossings",
+          "color": {
+            "circle-fill-color": "#ff0000"
+          }
+        }
+      },
+      "new": {
+        "name": "crossings",
+        "type": "VectorLayer",
+        "visible": true,
+        "parameters": {
+          "source": "src-crossings",
+          "color": {
+            "circle-fill-color": "#ff0000"
+          },
+          "opacity": 0.5
+        }
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "1928399274",
+    "verb": "added",
+    "local": true,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "layer-tiles",
+      "new": {
+        "name": "tiles",
+        "type": "RasterLayer",
+        "visible": true,
+        "parameters": {
+          "source": "src-tiles"
+        }
+      },
+      "source": {
+        "id": "src-tiles",
+        "type": "RasterSource",
+        "urls": [
+          "https://tile.example.org/{z}/{x}/{y}.png"
+        ]
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "1928399274",
+    "verb": "added",
+    "local": true,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "72fe948b-f1ba-486e-b11c-d63eb0023791",
+      "new": {
+        "type": "VectorLayer",
+        "visible": true,
+        "name": "Marker",
+        "parameters": {
+          "opacity": 1,
+          "source": "f5f705d3-311e-4e39-99c6-e8ebae45c6cd",
+          "symbologyState": {
+            "layers": []
+          }
+        }
+      },
+      "source": {
+        "id": "f5f705d3-311e-4e39-99c6-e8ebae45c6cd",
+        "type": "MarkerSource",
+        "inline": {
+          "field": "feature",
+          "size": 50
+        }
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "1928399274",
+    "verb": "removed",
+    "local": true,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "layer-signals",
+      "old": {
+        "name": "signals",
+        "type": "VectorLayer",
+        "visible": true,
+        "parameters": {
+          "source": "src-crossings"
+        }
+      },
+      "source": {
+        "id": "src-crossings",
+        "type": "GeoJSONSource",
+        "path": "../data/crossings_2026.geojson",
+        "resolved_path": "data/crossings_2026.geojson"
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "1928399274",
+    "verb": "removed",
+    "local": true,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "layer-crossings",
+      "old": {
+        "name": "crossings",
+        "type": "VectorLayer",
+        "visible": true,
+        "parameters": {
+          "source": "src-crossings",
+          "color": {
+            "circle-fill-color": "#ff0000"
+          },
+          "opacity": 0.5
+        }
+      },
+      "source": {
+        "id": "src-crossings",
+        "type": "GeoJSONSource",
+        "path": "../data/crossings_2026.geojson",
+        "resolved_path": "data/crossings_2026.geojson"
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "2976534834",
+    "verb": "added",
+    "local": true,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "layer-b",
+      "new": {
+        "name": "crossings b",
+        "type": "VectorLayer",
+        "visible": true,
+        "parameters": {
+          "source": "src-b"
+        }
+      },
+      "source": {
+        "id": "src-b",
+        "type": "GeoJSONSource",
+        "path": "../data/crossings.geojson",
+        "resolved_path": "data/crossings.geojson"
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "2976534834",
+    "verb": "added",
+    "local": true,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "037c08ee-1bd2-46e1-9660-ef6fda3bf32e",
+      "new": {
+        "type": "VectorLayer",
+        "name": "Draw Layer",
+        "visible": true,
+        "parameters": {
+          "source": "6fe76fdc-6bdb-4112-a4b6-9312eb818fdd",
+          "opacity": 1,
+          "symbologyState": {
+            "layers": []
+          }
+        }
+      },
+      "source": {
+        "id": "6fe76fdc-6bdb-4112-a4b6-9312eb818fdd",
+        "type": "GeoJSONSource",
+        "inline": {
+          "field": "data",
+          "size": 42
+        }
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "2976534834",
+    "verb": "removed",
+    "local": true,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "layer-b",
+      "old": {
+        "name": "crossings b",
+        "type": "VectorLayer",
+        "visible": true,
+        "parameters": {
+          "source": "src-b"
+        }
+      },
+      "source": {
+        "id": "src-b",
+        "type": "GeoJSONSource",
+        "path": "../data/crossings.geojson",
+        "resolved_path": "data/crossings.geojson"
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
     "subject": "647599818",
     "verb": "added",
     "local": false,
@@ -59,6 +277,36 @@
       "document_path": "maps/city.jGIS",
       "layer_id": "f7c35f9c-9923-4b29-9ea9-0c82806d660a",
       "new": {
+        "name": "from python",
+        "filters": null,
+        "parameters": {
+          "symbologyState": null,
+          "source": "16be430b-f2dc-4ac0-9b0a-d9b8c0a78cff",
+          "color": {},
+          "opacity": 1
+        },
+        "visible": true,
+        "type": "VectorLayer"
+      },
+      "source": {
+        "id": "16be430b-f2dc-4ac0-9b0a-d9b8c0a78cff",
+        "type": "GeoJSONSource",
+        "inline": {
+          "field": "data",
+          "size": 374
+        }
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "647599818",
+    "verb": "removed",
+    "local": false,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "f7c35f9c-9923-4b29-9ea9-0c82806d660a",
+      "old": {
         "name": "from python",
         "filters": null,
         "parameters": {

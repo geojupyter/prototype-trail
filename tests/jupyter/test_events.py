@@ -236,9 +236,11 @@ def test_baseline_history_replays(
     (root / 'maps').mkdir()
     (root / 'data').mkdir()
     (root / 'maps' / 'city.jGIS').write_text('{}', encoding='utf-8')
-    data = root / 'data' / 'crossings.geojson'
-    data.write_text('{}', encoding='utf-8')
-    [asset] = trail.assets.add({data: None})
+    tracked = {}
+    for name in ('crossings.geojson', 'crossings_2026.geojson'):
+        path = root / 'data' / name
+        path.write_text('{}', encoding='utf-8')
+        [tracked[name]] = trail.assets.add({path: None})
     schemas = {}
     for path in (Path(__file__).parent / 'schemas').glob('*.yaml'):
         schema = yaml.safe_load(path.read_text(encoding='utf-8'))
@@ -251,10 +253,16 @@ def test_baseline_history_replays(
         jsonschema.validate(payload, schemas[schema_id], format_checker=jsonschema.FormatChecker())
         message = receive_and_record(server, text)
         assert message.event is not None
-    assert len(trail.events.select(f'cls=LayerEvent source.asset={asset.id}')) == 2
-    [remote] = trail.events.select('cls=LayerEvent is_local=false')
-    assert remote.verb == 'added'
-    assert 'inline' in dict(remote.details())['source']
+    crossings = tracked['crossings.geojson'].id
+    renamed = tracked['crossings_2026.geojson'].id
+    assert len(trail.events.select(f'cls=LayerEvent source.asset={crossings}')) == 4
+    assert len(trail.events.select(f'cls=LayerEvent source.asset={renamed}')) == 2
+    remote = trail.events.select('cls=LayerEvent is_local=false')
+    assert [event.verb for event in remote] == ['added', 'removed']
+    assert all(
+        'inline' in dict(event.details())['source']
+        for event in remote
+    )
     reopened = Trail(trail.dir)
     assert reopened.events.ids == trail.events.ids
     for event in trail.events.select('cls=JupyterEvent'):
