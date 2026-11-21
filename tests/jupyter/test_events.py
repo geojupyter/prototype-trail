@@ -282,6 +282,48 @@ def load_captured_symbology_updates() -> list[LayerV1Event]:
     return out
 
 
+def layer_change_details(event: LayerEvent) -> list[tuple[str, object]]:
+    """The `details()` pairs that say what a layer update changed."""
+    out = [
+        (name, value)
+        for name, value in event.details()
+        if name.endswith(('added', 'removed', 'changed')) or name == 'symbology'
+    ]
+    return out
+
+
+def test_filter_added_and_removed_are_described() -> None:
+    added, _, removed, _ = load_captured_symbology_updates()
+    assert layer_change_details(added) == [('filter added', 'mag > 5')]
+    assert layer_change_details(removed) == [
+        ('filter removed', 'mag > 5'),
+        ('filter removed', 'has felt'),
+    ]
+    assert added.has_filter_change
+
+
+def test_combinator_change_is_described() -> None:
+    _, combined, _, _ = load_captured_symbology_updates()
+    assert layer_change_details(combined) == [
+        ('filter added', 'has felt'),
+        ('combinator changed', 'all -> any'),
+    ]
+
+
+def test_restyle_has_no_filter_description(trail: Trail) -> None:
+    *_, unchanged = load_captured_symbology_updates()
+    assert layer_change_details(unchanged) == []
+    assert not unchanged.has_filter_change
+    data = json.loads(json.dumps(unchanged.data))
+    rule = data['object']['new']['parameters']['symbologyState']['layers'][0]['rules'][0]
+    rule['mappings'][0]['scale']['params']['value'] = 4
+    restyled = LayerV1Event(data=data)
+    assert layer_change_details(restyled) == [('symbology', 'other changes')]
+    for event in (*load_captured_symbology_updates(), restyled):
+        event.apply(trail)
+    assert len(trail.events.select('cls=LayerEvent has_filter_change=true')) == 3
+
+
 def test_other_layer_fields_are_described() -> None:
     *_, unchanged = load_captured_symbology_updates()
     data = json.loads(json.dumps(unchanged.data))
@@ -300,3 +342,20 @@ def test_other_layer_fields_are_described() -> None:
     ]
     # the symbology and the source are described by their own rows
     assert unchanged.changes == []
+
+
+def test_rule_geometry_and_range_conditions_are_worded() -> None:
+    *_, unchanged = load_captured_symbology_updates()
+    data = json.loads(json.dumps(unchanged.data))
+    grammar = data['object']['new']['parameters']['symbologyState']['layers'][0]
+    grammar['when'] = [
+        {'type': 'geometryType', 'value': 'Polygon'},
+        {'type': 'between', 'field': 'mag', 'min': 3.0, 'max': 9},
+    ]
+    grammar['rules'][1]['when'] = [{'type': 'fieldEquals', 'field': 'type', 'value': 'volcano'}]
+    event = LayerV1Event(data=data)
+    assert layer_change_details(event) == [
+        ('geometry condition added', 'Polygon'),
+        ('filter added', '3 <= mag <= 9'),
+        ('rule condition added', 'type = volcano'),
+    ]

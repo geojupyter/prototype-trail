@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from trail import fmt
 from trail.event import Event
 from trail.jupyter.event import JupyterEvent
+from trail.jupyter.symbology import SymbologyDiff
 
 if TYPE_CHECKING:
     from trail.asset import Asset
@@ -164,7 +165,7 @@ class LayerEvent(JupyterEvent):
     """A layer added, updated or removed in a map."""
 
     selectable: ClassVar[tuple[str, ...]] = (
-        'verb', 'layer_id', 'layer', 'is_local',
+        'verb', 'layer_id', 'layer', 'is_local', 'has_filter_change',
     )
 
     # data file Trail found for the layer's source, or None if it found none
@@ -242,6 +243,37 @@ class LayerEvent(JupyterEvent):
         return out
 
     @property
+    def symbology(self) -> SymbologyDiff | None:
+        # ai: review docstring
+        """
+        The style change of an update.
+
+        None for other actions, or if neither version of the layer has a `symbologyState`.
+        """
+        if self.verb != 'updated':
+            return None
+        obj = self.data.get('object', {})
+        old = (
+            obj
+            .get('old', {})
+            .get('parameters', {})
+            .get('symbologyState')
+        )
+        new = (
+            obj
+            .get('new', {})
+            .get('parameters', {})
+            .get('symbologyState')
+        )
+        if (
+            old is None
+            and new is None
+        ):
+            return None
+        out = SymbologyDiff(old, new)
+        return out
+
+    @property
     def changes(self) -> list[str]:
         # ai: review docstring
         """
@@ -262,6 +294,17 @@ class LayerEvent(JupyterEvent):
         )
         return out
 
+    @property
+    def has_filter_change(self) -> bool:
+        # ai: review docstring
+        """Whether an update changed a filter."""
+        diff = self.symbology
+        has_change = (
+            diff is not None
+            and diff.has_filter_change
+        )
+        return has_change
+
     def details(self) -> Iterator[tuple[str, object]]:
         # ai: review docstring
         """Include the layer's origin, identity and data source when known."""
@@ -273,6 +316,13 @@ class LayerEvent(JupyterEvent):
             yield 'layer_id', self.layer_id
         if self.layer is not None:
             yield 'layer', self.layer
+        # a slots dataclass has no cached_property, so the comparison is built once here
+        diff = self.symbology
+        if diff is not None:
+            for change in (*diff.predicates, *diff.combinators):
+                yield change.label, change.text
+            if diff.has_other_changes:
+                yield 'symbology', 'other changes'
         for change in self.changes:
             yield 'change', change
         value = (
