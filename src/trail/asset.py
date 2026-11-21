@@ -164,6 +164,8 @@ class Asset(Entry):
                         size += stat.st_size
         return count, size, newest
 
+    # No: fingerprint is not intuititive enoguh of a name. Let's use stat() instead.
+
     @property
     def st_size(self) -> int:
         """Size of the asset, in bytes. A directory asset sums the files inside it."""
@@ -178,6 +180,17 @@ class Asset(Entry):
         A directory asset takes the newest mtime among itself and the files and folders inside it.
         """
         return self.fingerprint[2]
+
+    def _unregister(self) -> None:
+        # ai: review docstring
+        """Log the asset's open file session or dirasset access, then remove it."""
+        collection = self._parent
+        if (
+            collection is not None
+            and collection.id2entry.get(self.id) is self
+        ):
+            self._trail.watchdog.session.flush(self)
+        super()._unregister()
 
     def move(self, destination: PathLike) -> Self:
         # ai: review docstring
@@ -315,16 +328,6 @@ class DirAsset(Asset):
         if not session:
             return None
         return session.accesses[self.id]
-
-    def _unregister(self) -> None:
-        """Log the dirasset's open access, then remove it from the collection."""
-        collection = self._parent
-        if (
-            collection is not None
-            and collection.id2entry.get(self.id) is self
-        ):
-            self._trail.watchdog.session.flush(self)
-        super()._unregister()
 
 
 def walk(

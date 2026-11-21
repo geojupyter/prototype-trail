@@ -525,7 +525,8 @@ class TestAccessesWatched:
                 trail.watchdog.session.debounce = 0
                 trail.watchdog.session.idle_gap = 60
                 playground.zarr_store.write_files('arr/c/0/0')
-                await self.wait_until(lambda: asset.access.seen is not None)
+                # the writer opens the store's metadata before it writes the chunk
+                await self.wait_until(lambda: asset.access.count['modified'] > 0)
 
             # a script that never stops: asyncio.run cancels the consumer as it returns
             asyncio.run(run())
@@ -798,7 +799,9 @@ class TestConsole:
                     and console.application.is_running
                 )
                 store.write_files('arr/c/0/0')
-                await self.wait_until(lambda: asset.access.seen is not None)
+                # the writer opens the store's metadata before it writes the chunk, and the
+                # tests stop without waiting for late events
+                await self.wait_until(lambda: asset.access.count['modified'] > 0)
                 console.application.exit()
                 async with asyncio.timeout(5):
                     await running

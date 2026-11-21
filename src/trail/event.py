@@ -324,7 +324,6 @@ class InitTrailEvent(Event):
             trail.events.append(self)
 
 
-
 @dataclass(kw_only=True, slots=True, repr=False)
 class RemoveAssetEvent(Event):
     # ai: review docstring
@@ -641,6 +640,72 @@ class DirectoryAccessEvent(WatchdogEvent):
         """
         if not replay:
             trail.events.append(self)
+        return self.entry
+
+
+@dataclass(kw_only=True, slots=True, repr=False)
+class FileAccessEvent(WatchdogEvent):
+    # ai: review docstring
+    """
+    One session of a file, folded into one record.
+
+    A session holds the events from the file's first notification until the writer closed it and
+    the file stayed quiet. Without a close, it ends after a longer quiet time. A move, a
+    deletion, an untrack or the end of the run ends it at once.
+
+    - `started` is the first event.
+    - `timestamp` is the last creation, write, write close or replacement, or `started` if there
+      was none. A read that follows does not move it.
+    - `st_size` and `st_mtime` are the file's when the session ended, or None if it was gone.
+
+    `event_type` is one of these:
+
+    - `created` if the file was created.
+    - `modified` if it was written, or replaced by a rename onto its path.
+    - `opened` if it was only read, or opened for writing and left unchanged.
+
+    The number of notifications is not kept, since the kernel merges them.
+    """
+
+    started: datetime
+    is_synthetic: bool = field(default=True, init=False, repr=False)
+    st_size: int | None = None
+    st_mtime: float | None = None
+    entry: Asset | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        # ai: review docstring
+        """Restore the start timestamp when replaying a stored file session."""
+        WatchdogEvent.__post_init__(self)
+        # a replay passes the start as the log holds it
+        if isinstance(self.started, str):
+            self.started = datetime.fromisoformat(self.started)
+
+    def apply(
+        self,
+        trail: Trail,
+        *,
+        replay: bool = False,
+    ) -> Asset | None:
+        # ai: review docstring
+        """
+        Log the session and return its asset.
+
+        A created file is registered again, as a created WatchdogEvent registers it. On replay, the
+        session is not logged again.
+
+        Raises:
+            ValueError:
+                A replayed event has no entry.
+        """
+        if replay:
+            return WatchdogEvent.apply(self, trail, replay=True)
+        if (
+            self.event_type == "created"
+            and self.entry is not None
+        ):
+            self.entry._register()
+        trail.events.append(self)
         return self.entry
 
 

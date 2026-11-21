@@ -713,7 +713,8 @@ class TestTrail:
 
                 file_entry: Asset = trail.assets[tsv]
                 nested_entry: Asset = trail.assets[nested]
-                assert self.collection_as_list(trail.assets) == [file_entry, nested_entry]
+                # a new file is registered when its write session ends, after the new folder's scan
+                assert self.collection_as_list(trail.assets) == [nested_entry, file_entry]
                 # a new subfolder of a root is watched, but it is not a Dir
                 assert list(trail.dirs.path2entry) == [root]
                 assert trail.watchdog.covers(directory)
@@ -729,9 +730,9 @@ class TestTrail:
                 history = trail.events.jsonl.path.read_bytes()
                 restored = Trail(root)
                 assert restored.assets.ids == trail.assets.ids
-                assert restored.assets.select[0] is restored.assets[tsv]
-                assert restored.assets.select[0].id == file_entry.id
-                assert restored.assets.select[-1].id == nested_entry.id
+                assert restored.assets.select[0] is restored.assets[nested]
+                assert restored.assets.select[0].id == nested_entry.id
+                assert restored.assets.select[-1].id == file_entry.id
                 assert restored.events.jsonl.path.read_bytes() == history
                 restored.offtrail(tsv, nested)
                 assert restored.assets.ids == []

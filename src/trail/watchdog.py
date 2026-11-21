@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import partial
+from functools import cached_property, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, NamedTuple
 
@@ -22,6 +22,8 @@ from watchdog.events import (
     DirCreatedEvent,
     DirDeletedEvent,
     DirMovedEvent,
+    FileClosedEvent,
+    FileClosedNoWriteEvent,
     FileCreatedEvent,
     FileDeletedEvent,
     FileModifiedEvent,
@@ -33,8 +35,8 @@ from watchdog.events import (
 from watchdog.observers import Observer
 
 from trail import fmt
-from trail.asset import DirAsset
-from trail.event import OPS, DirectoryAccessEvent, WatchdogEvent
+from trail.asset import Asset, DirAsset
+from trail.event import OPS, DirectoryAccessEvent, FileAccessEvent, WatchdogEvent
 from trail.node import Node
 from trail.offtrail import decide as offtrail_decision
 from trail.session import Session
@@ -42,7 +44,6 @@ from trail.session import Session
 if TYPE_CHECKING:
     from watchdog.observers.api import BaseObserver, ObservedWatch
 
-    from trail.asset import Asset
     from trail.trail import Trail
 
 
@@ -88,6 +89,18 @@ class Watchdog(Node):
         """Close the current session and replace it with a fresh one."""
         self._session.close()
         self._session = WatchdogSession(self)
+
+    @cached_property
+    def observers(self) -> list[Callable[[FileAccessEvent], bool]]:
+        # ai: review docstring
+        """
+        Callables offered each file session before it is logged.
+
+        One that returns True takes the session and records it itself, such as a run of Jupyter
+        saves of the same file. The session is then not logged here.
+        """
+        out = []
+        return out
 
     def __repr__(self) -> str:
         # ai: review docstring
@@ -216,10 +229,18 @@ EVENT_FILTER: Final = [
     FileDeletedEvent,
     FileMovedEvent,
     FileOpenedEvent,
+    # a close tells when the writer is done, and whether an open was a read or a write
+    FileClosedEvent,
+    FileClosedNoWriteEvent,
     DirCreatedEvent,
     DirDeletedEvent,
     DirMovedEvent,
 ]
+# the file events folded into a session. A move or a deletion stays one event
+FOLDED: Final = frozenset({'created', 'modified', 'opened', 'closed', 'closed_no_write'})
+CLOSES: Final = frozenset({'closed', 'closed_no_write'})
+# the files that make one shapefile with its .shp, by suffix
+SHAPEFILE_PARTS: Final = ('.shx', '.dbf', '.prj', '.cpg', '.qix', '.sbn', '.sbx')
 
 
 def enclosing(
@@ -316,6 +337,114 @@ class Access:
         )
         event.entry = asset
         return event
+
+
+@dataclass(slots=True, eq=False)
+class _Fold:
+    # ai: review docstring
+    """
+    The open session of one file path: its events folded until the writer is done.
+
+    Times are epoch seconds of the events' arrival.
+
+    - `started` is the first event.
+    - `ended` is the last creation, write, write close or replacement. A read does not move it.
+    - `last` is the last event of any kind. The deadline is measured from it.
+    - `is_closed` says whether nothing is known to hold the file open. A file created or replaced
+      without an open, as by a rename from outside the watched folders, is closed. So is a file
+      whose last open was followed by a close.
+    """
+
+    path: str
+    started: float
+    ended: float
+    last: float
+    is_created: bool = False
+    is_written: bool = False
+    is_close_written: bool = False
+    is_closed: bool = False
+
+    def add(
+            self,
+            event_type: str,
+            at: float,
+    ) -> None:
+        # ai: review docstring
+        """
+        Fold one event in.
+
+        Args:
+            event_type:
+                A watchdog event type, or `replaced` for a rename onto the path. A replacement ends
+                a write.
+            at:
+                Arrival time of the event, in epoch seconds.
+        """
+        self.last = at
+        if event_type == 'created':
+            self.is_created = True
+            # a creation holds nothing open. A writer's open follows it at once
+            self.is_closed = True
+        elif event_type == 'opened':
+            self.is_closed = False
+        elif event_type == 'modified':
+            self.is_written = True
+        elif event_type == 'closed':
+            self.is_close_written = True
+            self.is_closed = True
+        elif event_type == 'closed_no_write':
+            self.is_closed = True
+        elif event_type == 'replaced':
+            self.is_written = True
+            self.is_closed = True
+        if event_type not in ('opened', 'closed_no_write'):
+            self.ended = at
+
+    def deadline(
+            self,
+            settle: float,
+            quiet: float,
+    ) -> float:
+        # ai: review docstring
+        """
+        Return the epoch time the session ends if nothing else arrives.
+
+        Args:
+            settle:
+                Seconds after `last` if the file is closed.
+            quiet:
+                Seconds after `last` if the file may be held open.
+        """
+        if self.is_closed:
+            out = self.last + settle
+        else:
+            out = self.last + quiet
+        return out
+
+    def event_type(self, is_changed: bool) -> str:
+        # ai: review docstring
+        """
+        Return the folded event's type.
+
+        Args:
+            is_changed:
+                Whether the size or mtime differs from the last recorded ones. It decides a session
+                whose only sign of writing is a write close.
+
+        Returns:
+            `created`, `modified` or `opened`.
+        """
+        if self.is_created:
+            return 'created'
+        if (
+            self.is_written
+            or (
+                self.is_close_written
+                and is_changed
+            )
+        ):
+            return 'modified'
+        return 'opened'
 
 
 class Accesses(UserDict[str, Access]):
@@ -659,7 +788,9 @@ class Handler(FileSystemEventHandler):
                 return True
             if not self.is_child(roots[source_root], source):
                 return False
-            accesses.count(roots[source_root][0], event.event_type, at, seen)
+            # an access closes after it goes quiet, so a dirasset has no use for closes
+            if event.event_type in OPS:
+                accesses.count(roots[source_root][0], event.event_type, at, seen)
             return True
         if event.is_directory:
             for root in dict.fromkeys((source_root, destination_root)):
@@ -778,6 +909,11 @@ class WatchdogSession(Session):
     # seconds stop() waits after the last event, since watchdog holds a move out of a watch for
     # half a second to pair it
     settle = 0.55
+    # seconds a file's session waits after a close, so an indexer's read folds into the write
+    fold_settle = 1.0
+    # seconds without an event after which a file's session ends without a close, as on platforms
+    # that report no closes, or while a writer holds the file open
+    fold_quiet = 10.0
 
     # the state of a run, set by prepare()
     loop: asyncio.AbstractEventLoop
@@ -799,6 +935,10 @@ class WatchdogSession(Session):
     # the root of each dirasset, with its id and its children, published by the loop
     roots: dict[str, tuple[str, re.Pattern[str]]]
     accesses: Accesses
+    # the open session of each file path, kept by the consumer on the loop
+    folds: dict[str, _Fold]
+    # the last size and mtime recorded for each file asset, by id
+    stats: dict[str, tuple[int | None, float | None]]
     consumer: asyncio.Task[None] | None
     # registered with atexit while the run is open
     hook: Callable[[], None] | None
@@ -837,6 +977,8 @@ class WatchdogSession(Session):
         self.ignore_rule = None
         self.roots = {}
         self.accesses = Accesses(self)
+        self.folds = {}
+        self.stats = {}
         self.consumer = None
         self.pid = os.getpid()
         self.hook = None
@@ -1044,10 +1186,18 @@ class WatchdogSession(Session):
         woken = self.woken
         try:
             while True:
-                timeout = None
+                timeouts = []
                 deadline = accesses.deadline()
                 if deadline is not None:
-                    timeout = max(0.0, deadline - time.monotonic())
+                    timeouts.append(deadline - time.monotonic())
+                now = time.time()
+                timeouts.extend(
+                    fold.deadline(self.fold_settle, self.fold_quiet) - now
+                    for fold in self.folds.values()
+                )
+                timeout = None
+                if timeouts:
+                    timeout = max(0.0, min(timeouts))
                 with suppress(TimeoutError):
                     await asyncio.wait_for(woken.wait(), timeout)
                 woken.clear()
@@ -1059,7 +1209,13 @@ class WatchdogSession(Session):
                 ):
                     await asyncio.sleep(self.debounce)
                 accesses.close(before=time.monotonic() - self.idle_gap)
-                if self.consume():
+                # a failure in one burst is reported, and the next burst is still consumed
+                try:
+                    is_stopped = self.consume()
+                except Exception as error:  # noqa: BLE001
+                    warnings.warn(f"the watchdog consumer failed: {error!r}", stacklevel=2)
+                    continue
+                if is_stopped:
                     return
         except asyncio.CancelledError:
             # asyncio.run cancels the consumer of a script that never stops. A consumer
@@ -1112,7 +1268,10 @@ class WatchdogSession(Session):
                     seen.add(key)
                     self.apply_directory(event)
                 continue
-            if event.apply(trail) is not None:
+            if self._fold(event, item.at):
+                continue
+            entry = event.apply(trail)
+            if entry is not None:
                 moved |= event.event_type == "moved"
                 continue
             # a file appearing that is not tracked is tracked if .ontrail takes it
@@ -1123,7 +1282,226 @@ class WatchdogSession(Session):
         # a file moved into a directory not yet watched needs that directory watched
         if moved:
             self.reconcile()
+        self._end_folds(time.time())
         return stopped
+
+    def _fold(
+            self,
+            event: WatchdogEvent,
+            at: float,
+    ) -> bool:
+        # ai: review docstring
+        """
+        Fold a file event into its path's session.
+
+        - A move or a deletion ends the sessions of its paths first. They are then logged before it.
+        - A rename from an untracked path onto a tracked file is folded as a replacement of the
+          file. The file did not move. Its content was replaced.
+        - A creation, open, write or close of an untracked shapefile part is folded into the session
+          of its `.shp`. So is a rename of such a part into place. See `_shapefile`.
+        - Any other event on a tracked file is folded, as is a creation. The session of a new file
+          decides whether `.ontrail` takes it when it ends.
+        - A creation of Trail metadata, or of a path in `trail.entries.untracked`, is dropped.
+        - Any other event on an untracked file that no session holds is dropped.
+
+        Returns:
+            True if nothing of the event is left to apply.
+        """
+        trail = self._trail
+        event_type = event.event_type
+        source = Path(event.src_path).resolve()
+        if event_type in ('moved', 'deleted'):
+            self.end_fold(str(source))
+            if (
+                event_type != 'moved'
+                or not event.dest_path
+            ):
+                return False
+            destination = Path(event.dest_path).resolve()
+            self.end_fold(str(destination))
+            replaced = trail.assets.get(destination)
+            if (
+                trail.assets.get(source) is None
+                and replaced is not None
+                and not replaced.is_directory
+            ):
+                self._add_fold(str(destination), 'replaced', at)
+                return True
+            # a part renamed into place rewrites its shapefile
+            shapefile = self._shapefile(destination)
+            if (
+                trail.assets.get(source) is None
+                and shapefile is not None
+            ):
+                self._add_fold(str(shapefile), 'replaced', at)
+                return True
+            return False
+        if event_type not in FOLDED:
+            return False
+        # a part's events belong to the session of its .shp
+        shapefile = self._shapefile(source)
+        if shapefile is not None:
+            if event_type == 'created':
+                event_type = 'modified'
+            self._add_fold(str(shapefile), event_type, at)
+            return True
+        path = str(source)
+        if path not in self.folds:
+            if (
+                source in trail.entries.untracked
+                or trail.entries.is_metadata(source)
+            ):
+                return True
+            asset = trail.assets.get(source)
+            if (
+                asset is None
+                and event_type != 'created'
+            ):
+                return True
+            if (
+                asset is not None
+                and asset.is_directory
+            ):
+                return False
+        self._add_fold(path, event_type, at)
+        return True
+
+    def _shapefile(self, path: Path) -> Path | None:
+        # ai: review docstring
+        """
+        Return the `.shp` whose session an untracked shapefile part belongs to, or None.
+
+        The `.shp` is a tracked one, or one whose session is open, as while a new shapefile is
+        written. Any other path gets None.
+        """
+        if (
+            self._trail.assets.get(path) is not None
+            or path.suffix.lower() not in SHAPEFILE_PARTS
+        ):
+            return None
+        # the part's stem matches its .shp in any case
+        shp = path.with_suffix('.shp')
+        upper = path.with_suffix('.SHP')
+        if (
+            not shp.exists()
+            and upper.exists()
+        ):
+            shp = upper
+        if (
+            self._trail.assets.get(shp) is not None
+            or str(shp) in self.folds
+        ):
+            return shp
+        return None
+
+    def _add_fold(
+            self,
+            path: str,
+            event_type: str,
+            at: float,
+    ) -> None:
+        # ai: review docstring
+        """
+        Fold one event into the path's session.
+
+        An event past the session's deadline ends that session first and starts a new one.
+        """
+        fold = self.folds.get(path)
+        if (
+            fold is not None
+            and at > fold.deadline(self.fold_settle, self.fold_quiet)
+        ):
+            self.end_fold(path)
+            fold = None
+        if fold is None:
+            fold = _Fold(path=path, started=at, ended=at, last=at)
+            self.folds[path] = fold
+        fold.add(event_type, at)
+
+    def _end_folds(self, now: float | None = None) -> None:
+        # ai: review docstring
+        """
+        End the file sessions whose deadline has passed at `now`, or all if `now` is None.
+        """
+        due = [
+            path
+            for path, fold in self.folds.items()
+            if now is None
+            or fold.deadline(self.fold_settle, self.fold_quiet) <= now
+        ]
+        for path in due:
+            self.end_fold(path)
+
+    def end_fold(self, path: str) -> FileAccessEvent | None:
+        # ai: review docstring
+        """
+        End the session of a path and log it as one `FileAccessEvent`.
+
+        A created file that is not tracked is scanned first. `.ontrail` then decides on the finished
+        file, and its registration comes before the session in the log. A session that an observer
+        claims is not logged here.
+
+        Returns:
+            The event, also if an observer claimed it. None if the path has no session, or its file
+            is not tracked or is a directory asset.
+        """
+        fold = self.folds.pop(path, None)
+        if fold is None:
+            return None
+        trail = self._trail
+        source = Path(path)
+        asset = trail.assets.get(source)
+        if asset is None:
+            if not fold.is_created:
+                return None
+            with suppress(FileNotFoundError):
+                trail.assets.scan(source)
+            asset = trail.assets.get(source)
+            if asset is None:
+                return None
+        if asset.is_directory:
+            return None
+        try:
+            metadata = source.stat()
+            st_size = metadata.st_size
+            st_mtime = metadata.st_mtime
+        except OSError:
+            st_size = None
+            st_mtime = None
+        is_changed = (st_size, st_mtime) != self._last_stat(asset)
+        event = FileAccessEvent(
+            src_path=path,
+            event_type=fold.event_type(is_changed),
+            timestamp=datetime.fromtimestamp(fold.ended, UTC),
+            started=datetime.fromtimestamp(fold.started, UTC),
+            st_size=st_size,
+            st_mtime=st_mtime,
+        )
+        event.entry = asset
+        self.stats[asset.id] = (st_size, st_mtime)
+        for observer in self._parent.observers:
+            if observer(event):
+                return event
+        event.apply(trail)
+        return event
+
+    def _last_stat(self, asset: Asset) -> tuple[int | None, float | None] | None:
+        # ai: review docstring
+        """Return the size and mtime last recorded for a file asset, or None."""
+        stat = self.stats.get(asset.id)
+        if stat is not None:
+            return stat
+        events = self._trail.events
+        for key in reversed(events.ids):
+            event = events.data[key]
+            if (
+                event.entry is not asset
+                or getattr(event, 'st_size', None) is None
+            ):
+                continue
+            out = (event.st_size, event.st_mtime)
+            return out
+        return None
 
     def record(self, access: Access) -> DirectoryAccessEvent | None:
         # ai: review docstring
@@ -1151,17 +1529,20 @@ class WatchdogSession(Session):
         """
         if not self:
             return
+        self.end_fold(str(asset.path))
         for access in self.take(asset.id):
             self.record(access)
 
     def record_open(self) -> None:
         # ai: review docstring
         """
-        Log every access the run still holds, open or queued, with one write.
+        Log every file session and access the run still holds.
 
-        Nothing else it holds is consumed.
+        The file sessions are logged first, one at a time. The accesses, open or queued, are then
+        logged with one write. Nothing else the run holds is consumed.
         """
         trail = self._trail
+        self._end_folds()
         events = []
         for access in self.take():
             asset = trail.assets.id2entry.get(access.asset)
