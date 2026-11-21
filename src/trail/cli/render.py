@@ -16,6 +16,7 @@ from trail.event import (
     AddAssetEvent,
     AddDirEvent,
     Event,
+    InitTrailEvent,
     RemoveAssetEvent,
     RemoveDirEvent,
     WatchdogEvent,
@@ -268,11 +269,7 @@ class Renderer(Node):
                 server.state == 'subscribed'
                 for server in servers.values()
             )
-            expected = sum(
-                server.state in ('connecting', 'subscribed', 'retrying', 'refused', 'error')
-                for server in servers.values()
-            )
-            counts += f'  jupyter {subscribed}/{expected}'
+            counts += f'  jupyter {subscribed}'
         row.append(("class:header.counts", counts))
         return row
 
@@ -321,6 +318,7 @@ class Renderer(Node):
         - RemoveDirEvent is `unwatched`.
         - WatchdogEvent uses its `event_type`. This includes an access to a dirasset.
         - JupyterEvent uses its `verb`, or `event` if it has none.
+        - InitTrailEvent is `initialized`.
         - Any other event is named after its class.
         """
         if isinstance(event, AddAssetEvent):
@@ -342,6 +340,8 @@ class Renderer(Node):
                 or 'event'
             )
             return out
+        if isinstance(event, InitTrailEvent):
+            return "initialized"
         out = (
             type(event).__name__
             .removesuffix("Event")

@@ -13,11 +13,13 @@ import pytest
 from trail import Trail
 from trail.asset import Asset, DirAsset
 from trail.checkpoint import Checkpoint
+from trail.cli.render import Renderer
 from trail.event import (
     AddAssetEvent,
     AddDirEvent,
     DirectoryAccessEvent,
     Event,
+    InitTrailEvent,
     RemoveAssetEvent,
     RemoveDirEvent,
     WatchdogEvent,
@@ -298,7 +300,7 @@ class TestTrail:
                 other_csv = root / 'other.csv'
                 other_csv.write_text('name,value\nother,7\n', encoding='utf-8')
                 # the reopened Trail rescans for csv files, which must not bring this one back
-                trail = Trail(root, ontrail='general')
+                trail = Trail(root)
                 entry: Asset = trail.ontrail(csv)
                 other_entry: Asset = trail.ontrail(other_csv)
                 trail.offtrail(csv)
@@ -332,7 +334,7 @@ class TestTrail:
 
     def test_a_new_trail_writes_its_project_directory_rule(self) -> None:
         with self.folder_with_dataset_csv() as root:
-            trail = Trail(root, ontrail='general')
+            trail = Trail(root)
             assert trail.ontrail[0] == './'
             assert trail.dirs[root].root
             assert root / 'dataset.csv' in trail.assets
@@ -399,7 +401,7 @@ class TestTrail:
     def test_track_untrack_and_retrack_history_can_be_restored(self) -> None:
         with self.folder_with_dataset_csv() as root:
             csv = root / 'dataset.csv'
-            trail = Trail(root, ontrail='general')
+            trail = Trail(root)
             original_entry: Asset = trail.ontrail(csv)
             trail.offtrail(csv)
             current_entry: Asset = trail.ontrail(csv)
@@ -415,7 +417,7 @@ class TestTrail:
             assert isinstance(addition, AddAssetEvent)
             assert isinstance(removal, RemoveAssetEvent)
             assert isinstance(readdition, AddAssetEvent)
-            # the first was taken by the general preset, the second tracked by hand
+            # the first was taken by the preset, the second tracked by hand
             assert addition.rule == '*.csv'
             assert readdition.rule is None
             assert addition.entry is removal.entry
@@ -861,7 +863,7 @@ class TestTrail:
         async def run() -> None:
             with self.folder_with_dataset_csv() as root:
                 csv = root / 'dataset.csv'
-                trail = Trail(root, ontrail='general')
+                trail = Trail(root)
                 entry: Asset = trail.ontrail(csv)
                 identifier = entry.id
                 renamed = root / 'renamed.csv'
@@ -1102,3 +1104,33 @@ if __name__ == "__main__":
     for method_name, description in tests:
         getattr(test_object, method_name)()
         print(f"  ✓ {description}")
+
+
+@pytest.mark.init_record
+class TestInitialized:
+    def test_a_new_project_logs_initialized_first(self, tmp_path: Path) -> None:
+        root = tmp_path.resolve()
+        (root / '.ontrail').write_text('# mine\n./\n*.csv\n', encoding='utf-8')
+        (root / 'a.csv').write_text('a\n', encoding='utf-8')
+        trail = Trail(root)
+        first, *rest = trail.events
+        assert isinstance(first, InitTrailEvent)
+        assert first.entry is None
+        assert first.trail_id == trail.id
+        assert first.root == str(root)
+        assert first.ontrail == ['./', '*.csv']
+        assert first.offtrail == ['.*']
+        assert [type(event) for event in rest] == [AddDirEvent, AddAssetEvent]
+        assert Renderer.verb(first) == 'initialized'
+
+    def test_reopening_keeps_one_initialized(self, tmp_path: Path) -> None:
+        trail = Trail(tmp_path)
+        [initialized] = trail.events.select('cls=InitTrailEvent')
+        reopened = Trail(tmp_path)
+        assert reopened.events.select('cls=InitTrailEvent').ids == [initialized.id]
+        assert reopened.events[initialized.id].to_record() == initialized.to_record()
+
+    def test_a_trail_without_a_directory_logs_nothing(self) -> None:
+        trail = Trail()
+        assert len(trail.events.select('cls=InitTrailEvent')) == 0
+        assert trail.events.jsonl.path is None

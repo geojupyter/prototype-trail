@@ -18,7 +18,7 @@ from trail.util import PathLike
 if TYPE_CHECKING:
     from trail.asset import Asset
 
-PRESETS: Final = files('trail') / 'ontrail'
+PRESET: Final = files('trail') / 'ontrail.txt'
 EXTENSION: Final = re.compile(r'\*\.([^*?[/]+)')
 
 
@@ -26,19 +26,17 @@ EXTENSION: Final = re.compile(r'\*\.([^*?[/]+)')
 def extensions() -> tuple[str, ...]:
     # ai: review docstring
     """
-    Return the extensions that the `*.ext` rules of the presets name.
+    Return the extensions that the `*.ext` rules of the preset name.
 
     Returns:
-        Each extension once, in lowercase and without its '.'. The order is that of the presets in
-        `OnTrail.available`, then of the rules in each file.
+        Each extension once, in lowercase and without its '.', in file order.
     """
     found: dict[str, None] = {}
-    for name in OnTrail.available():
-        text = (PRESETS / f'{name}.txt').read_text(encoding='utf-8')
-        for rule in TXT.rules(text.splitlines()):
-            match = EXTENSION.fullmatch(rule)
-            if match is not None:
-                found[match.group(1).lower()] = None
+    text = PRESET.read_text(encoding='utf-8')
+    for rule in TXT.rules(text.splitlines()):
+        match = EXTENSION.fullmatch(rule)
+        if match is not None:
+            found[match.group(1).lower()] = None
     out = tuple(found)
     return out
 
@@ -150,6 +148,7 @@ class Scopes(Sequence[str]):
             for pattern in self.patterns
         )
 
+    # no: `decide` seems like a vague name? Can you think of something more apt?
     def decide(self, relative: str) -> str | None:
         # ai: review docstring
         """
@@ -184,7 +183,7 @@ class OnTrail(Rules):
     """
 
     filename = '.ontrail'
-    presets = PRESETS
+    preset = PRESET
 
     @overload
     def __call__(self) -> list[Asset]: ...

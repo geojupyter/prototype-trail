@@ -293,6 +293,39 @@ class AddAssetEvent(Event):
 
 
 @dataclass(kw_only=True, slots=True, repr=False)
+class InitTrailEvent(Event):
+    # ai: review docstring
+    """
+    The start of a project.
+
+    It is logged once, when Trail first writes the project's `.trail`, before the first scan. It
+    holds the rules the project started with, without comments. It has no entry, and a replay
+    changes nothing.
+
+    - `trail_id` is the Trail's id, which `project.json` also holds.
+    - `root` is the project directory.
+    - `ontrail` and `offtrail` are the lines of `.ontrail` and `.offtrail`.
+    """
+
+    trail_id: str
+    root: str
+    ontrail: list[str] = field(default_factory=list)
+    offtrail: list[str] = field(default_factory=list)
+
+    def apply(
+        self,
+        trail: Trail,
+        *,
+        replay: bool = False,
+    ) -> None:
+        # ai: review docstring
+        """Log project initialization once. Replaying it has no side effects."""
+        if not replay:
+            trail.events.append(self)
+
+
+
+@dataclass(kw_only=True, slots=True, repr=False)
 class RemoveAssetEvent(Event):
     # ai: review docstring
     """

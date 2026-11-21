@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import re
 import warnings
 from collections.abc import Iterable, Iterator, Sequence
@@ -370,7 +369,10 @@ class Rule(str):
             if not alone:
                 line = f'./{line}'
             return line
-        home = Path.home()
+        home = (
+            Path.home()
+            .resolve()
+        )
         if base.is_relative_to(home):
             line = '/'.join(['~', *base.relative_to(home).parts, *rest])
         else:
@@ -475,24 +477,24 @@ class TXT(Node):
         """Load the rules of the file into its Rules."""
         self._parent.data[:] = self.rules(self.lines())
 
-    def create(self, preset: os.PathLike[str] | str) -> None:
+    def create(self, source: PathLike | Traversable) -> None:
         # ai: review docstring
         """
-        Create the file by copying a preset or a file of rules.
+        Create the file by copying `source`.
 
         Nothing is done if the file already exists, or if the Trail has no directory. The rules are
         read after the copy.
 
         Args:
-            preset:
+            source:
                 One of these:
 
-                - A `str`, the name of a preset in the preset directory of the owner.
-                - A path object, a file of rules on disk. The owner is marked `imported`.
+                - The owner's `preset`.
+                - The path of a file of rules on disk. The owner is marked `imported`.
 
         Raises:
             FileNotFoundError:
-                No preset has the name, or no file is at the path.
+                `source` is not the preset, and no file is at its path.
         """
         path = self.path
         if (
@@ -500,18 +502,13 @@ class TXT(Node):
             or path.exists()
         ):
             return
-        if isinstance(preset, os.PathLike):
-            source = Path(preset).expanduser()
+        if source != self._parent.preset:
+            source = Path(source).expanduser()
             if not source.is_file():
                 msg = f'No file of rules at {source}'
                 raise FileNotFoundError(msg)
             # its anchored lines were written for the project it came from
             self._parent.imported = True
-        else:
-            source = self._parent.presets / f'{preset}.txt'
-            if not source.is_file():
-                msg = f'No preset {preset!r}; available: {self._parent.available()}'
-                raise FileNotFoundError(msg)
         self.write(source.read_text(encoding='utf-8'))
         self.read()
 
@@ -589,7 +586,8 @@ class Rules(
     _parent: Trail
     # the name of the file in the project directory
     filename: ClassVar[str] = ''
-    presets: ClassVar[Traversable]
+    # the bundled file that a new file is copied from
+    preset: ClassVar[Traversable]
 
     def __init__(self, parent: Trail | None = None) -> None:
         # ai: review docstring
@@ -602,15 +600,6 @@ class Rules(
         Node.__init__(self, parent)
         self.data: list[Rule] = []
         self.imported = False
-
-    @classmethod
-    def available(cls) -> list[str]:
-        out = sorted(
-            entry.name.removesuffix('.txt')
-            for entry in cls.presets.iterdir()
-            if entry.name.endswith('.txt')
-        )
-        return out
 
     @cached_property
     def txt(self) -> TXT:

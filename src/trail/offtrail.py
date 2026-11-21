@@ -16,8 +16,7 @@ from trail.util import PathLike
 if TYPE_CHECKING:
     from trail.asset import Asset
 
-PRESETS: Final = files('trail') / 'offtrail'
-DEFAULT_PRESET: Final = 'default'
+PRESET: Final = files('trail') / 'offtrail.txt'
 
 
 @cache
@@ -105,13 +104,13 @@ class OffTrail(Rules):
     The last rule that matches it decides. A rule that starts with '!' takes the path back. Rules
     are written as in `.ontrail`.
 
-    A project without the file gets the default preset when the Trail is opened. A deleted file
-    therefore comes back. Empty the file to ignore nothing. Calling this object removes assets
-    without editing the rules.
+    A project without the file gets the preset when the Trail is opened. A deleted file therefore
+    comes back. Empty the file to ignore nothing. Calling this object removes assets without
+    editing the rules.
     """
 
     filename = '.offtrail'
-    presets = PRESETS
+    preset = PRESET
 
     def __call__(self, *paths: PathLike) -> Asset | list[Asset]:
         # ai: review docstring
@@ -155,15 +154,15 @@ class OffTrail(Rules):
     def default(self) -> None:
         # ai: review docstring
         """
-        Copy the default preset to `.offtrail` if the project has no such file.
+        Copy the preset to `.offtrail` if the project has no such file.
 
-        A Trail without a directory holds the default rules in memory.
+        A Trail without a directory holds the preset's rules in memory.
         """
         if self.txt.path is None:
-            text = (self.presets / f'{DEFAULT_PRESET}.txt').read_text(encoding='utf-8')
+            text = self.preset.read_text(encoding='utf-8')
             self.data[:] = self.txt.rules(text.splitlines())
         else:
-            self.txt.create(DEFAULT_PRESET)
+            self.txt.create(self.preset)
 
     def add(
             self,

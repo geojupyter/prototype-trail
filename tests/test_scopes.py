@@ -8,10 +8,10 @@ from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 
 from trail import Trail
-from trail.cli.rule_completion import RulePaths
+from trail.cli.rule_completion import Paths, RulePaths
 from trail.dir import build, match
 
-PROJECT = Path('/home/user/project')
+PROJECT = Path('/home/user/project').resolve()
 
 
 def rule_line_deciding_path(
@@ -72,14 +72,18 @@ class TestMatching:
 
     def test_a_home_scope_is_anchored(self) -> None:
         lines = ['~/Downloads/prefix_*.png']
-        downloads = Path.home() / 'Downloads'
+        home = (
+            Path.home()
+            .resolve()
+        )
+        downloads = home / 'Downloads'
         assert is_path_tracked_by_rules(lines, downloads / 'prefix_a.png')
         assert not is_path_tracked_by_rules(lines, downloads / 'sub' / 'prefix_b.png')
 
     def test_a_dir_outside_the_project(self) -> None:
         lines = ['../dir/*.png']
-        assert list(build(lines, PROJECT)[0]) == [Path('/home/user/dir')]
-        assert is_path_tracked_by_rules(lines, Path('/home/user/dir/a.png'))
+        assert list(build(lines, PROJECT)[0]) == [PROJECT.parent / 'dir']
+        assert is_path_tracked_by_rules(lines, PROJECT.parent / 'dir' / 'a.png')
         assert not is_path_tracked_by_rules(lines, PROJECT / 'a.png')
 
     def test_case_is_ignored_on_both_sides(self) -> None:
@@ -153,6 +157,21 @@ class TestCompletion:
                 )
             }
             assert completions == {'cube.zarr': 'be.zarr', 'data/': 'ta/'}
+
+    def test_a_directory_completes_through_its_slash(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'folder').mkdir()
+            (root / 'file.csv').write_text('a\n', encoding='utf-8')
+            completer = Paths(get_paths=lambda: [str(root)])
+            completions = {
+                completion.text
+                for completion in completer.get_completions(
+                    Document('f'),
+                    CompleteEvent(completion_requested=True),
+                )
+            }
+            assert completions == {'older/', 'ile.csv'}
 
 
 class TestReprs:

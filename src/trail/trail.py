@@ -4,6 +4,7 @@ import json
 import os
 import warnings
 from functools import cached_property
+from importlib.resources.abc import Traversable
 from itertools import islice, takewhile
 from pathlib import Path
 from uuid import uuid4
@@ -232,7 +233,7 @@ class Trail(Node):
     def __init__(
         self,
         dir: PathLike | None = None,
-        ontrail: os.PathLike[str] | str | None = "default",
+        ontrail: PathLike | Traversable | None = OnTrail.preset,
     ):
         # ai: review docstring
         """
@@ -247,19 +248,18 @@ class Trail(Node):
                 is opened. If none is found, .trail is created in dir. The search does not climb
                 into a directory listed in TRAIL_CEILING_DIRECTORIES.
             ontrail:
-                The preset a new `.ontrail` starts from. Ignored when `dir` is None, when the Trail
+                The file a new `.ontrail` is copied from. Ignored when `dir` is None, when the Trail
                 already exists on file, or when the project already has a `.ontrail`.
 
-                - A str is the name of a preset, e.g. 'default'.
-                - A Path is a file of rules on disk.
+                - `OnTrail.preset` is the bundled `ontrail.txt`. It watches the project directory
+                  and tracks common data formats in it.
+                - A path is a file of rules on disk.
                 - None starts without rules. Nothing is tracked until a rule is added or a path is
                   tracked.
 
-                The presets start with `./`, which watches the project directory.
-
         Raises:
             FileNotFoundError:
-                `ontrail` names no preset, or no file is at its path.
+                No file of rules is at the `ontrail` path.
         """
         super().__init__()
         if dir is None:
@@ -282,10 +282,33 @@ class Trail(Node):
             self.json.load()
             self.events.jsonl.read()
             self.json.dump()
+            if created:
+                self._log_init()
             # the replay rebuilt the Dirs that were live, and .ontrail may have changed since
             self.dirs.refresh()
             self.assets.scan()
             self.watchdog.session.reconcile()
+
+    def _log_init(self) -> None:
+        # ai: review docstring
+        """Log the start of a new project, with the rules it starts with."""
+        from trail.event import InitTrailEvent
+
+        ontrail = [
+            str(rule)
+            for rule in self.ontrail
+        ]
+        offtrail = [
+            str(rule)
+            for rule in self.offtrail
+        ]
+        event = InitTrailEvent(
+            trail_id=self.id,
+            root=str(self.dir.parent),
+            ontrail=ontrail,
+            offtrail=offtrail,
+        )
+        event.apply(self)
 
     @staticmethod
     def locate(dir: PathLike) -> Path | None:
