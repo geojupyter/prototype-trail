@@ -27,6 +27,29 @@ from .conftest import (
 )
 
 
+def test_focus_records_immediately_and_orders_each_page(
+        trail: Trail,
+        server: Server,
+) -> None:
+    for sequence, verb in [(3, 'activated'), (1, 'activated'), (2, 'deactivated')]:
+        message = receive_and_record(
+            server,
+            document_event_json(verb, frontend_id='page-1', focus_seq=sequence),
+        )
+        assert message.event is not None
+        assert isinstance(message.event, DocumentV1Event)
+    receive_and_record(server, document_event_json('activated', frontend_id='page-2', focus_seq=1))
+    events = trail.jupyter.focus(server=server.json.url, frontend_id='page-1')
+    assert [
+        event.focus_seq
+        for event in events
+    ] == [1, 2, 3]
+    reopened = Trail(trail.dir)
+    replayed = reopened.jupyter.focus(server=server.json.url, frontend_id='page-1')
+    assert replayed.ids == events.ids
+    assert server.counts.recorded == 4
+
+
 def test_only_stream_retries_are_deduplicated(
         trail: Trail,
         server: Server,
@@ -43,6 +66,18 @@ def test_only_stream_retries_are_deduplicated(
     assert receive_and_record(server, legacy).event is not None
     assert receive_and_record(server, legacy).event is not None
     assert server.counts.recorded == 4
+
+
+@pytest.mark.parametrize('path', [None, '', 'unsaved_project', 'maps/unsaved_project'])
+def test_unsaved_focus_is_not_attributed(
+        path: str | None,
+        trail: Trail,
+        server: Server,
+) -> None:
+    message = receive_and_record(server, document_event_json('activated', path))
+    assert message.skip_reason == 'unsaved'
+    assert server.counts.skipped['unsaved'] == 1
+    assert not server.messages
 
 
 @pytest.mark.parametrize('path', ['../map.jGIS', '/map.jGIS', 'drive:map.jGIS', 'a/../../map.jGIS'])
@@ -440,7 +475,11 @@ def test_created_map_is_recorded_as_created(
     event = message.event
     assert isinstance(event, DocumentV1Event)
     assert Renderer.verb(event) == 'created'
+    assert not event.is_focus
     assert trail.events.select('verb=created').ids == [event.id]
+    receive_and_record(server, document_event_json('activated', frontend_id='page-1', focus_seq=1))
+    focus = trail.jupyter.focus(server=server.json.url, frontend_id='page-1')
+    assert event.id not in focus.ids
 
 
 def test_created_map_is_discovered_by_the_preset(

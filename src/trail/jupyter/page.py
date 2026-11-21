@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -9,9 +10,72 @@ from trail.jupyter.event import JupyterEvent
 @dataclass(kw_only=True, slots=True, repr=False)
 class DocumentEvent(JupyterEvent):
     # ai: review docstring
-    """A map created, opened or closed in a page."""
+    """A map opened, created, closed, activated or deactivated in a page."""
 
     is_shared: ClassVar[bool] = False
+    selectable: ClassVar[tuple[str, ...]] = (
+        'verb', 'is_focus', 'tool', 'frontend_id', 'focus_seq', 'widget_id', 'reason',
+    )
+
+    @property
+    def is_focus(self) -> bool:
+        # ai: review docstring
+        """Whether this is a focus change, activated or deactivated."""
+        out = self.verb in ('activated', 'deactivated')
+        return out
+
+    @property
+    def tool(self) -> str:
+        # ai: review docstring
+        """The tool, always JupyterGIS."""
+        return 'JupyterGIS'
+
+    @property
+    def frontend_id(self) -> str | None:
+        # ai: review docstring
+        """The ID of the browser page that reported the event."""
+        out = self.data.get('frontend_id')
+        return out
+
+    @property
+    def focus_seq(self) -> int | None:
+        # ai: review docstring
+        """The event's position in the reporting page's focus sequence."""
+        out = self.data.get('focus_seq')
+        return out
+
+    @property
+    def widget_id(self) -> str | None:
+        # ai: review docstring
+        """The ID of the map widget in the reporting browser page."""
+        out = (
+            self.data
+            .get('object', {})
+            .get('widget_id')
+        )
+        return out
+
+    @property
+    def reason(self) -> str | None:
+        # ai: review docstring
+        """Why the focus changed."""
+        out = (
+            self.data
+            .get('object', {})
+            .get('reason')
+        )
+        return out
+
+    def details(self) -> Iterator[tuple[str, object]]:
+        # ai: review docstring
+        """Include the tool, page order and widget details for a focus change."""
+        yield from JupyterEvent.details(self)
+        if self.is_focus:
+            yield 'tool', self.tool
+            for name in ('frontend_id', 'focus_seq', 'widget_id', 'reason'):
+                value = getattr(self, name)
+                if value is not None:
+                    yield name, value
 
 
 @dataclass(kw_only=True, slots=True, repr=False)

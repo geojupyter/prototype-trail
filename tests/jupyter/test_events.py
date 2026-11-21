@@ -12,6 +12,7 @@ import yaml
 from trail import Trail
 from trail.asset import Asset
 from trail.cli.command import Query
+from trail.cli.render import Renderer
 from trail.event import Event
 from trail.jupyter.event import JupyterEvent
 from trail.jupyter.layer import LayerEvent, LayerV1Event, SourceV1Event, _summary
@@ -138,6 +139,34 @@ def test_jupyter_record_rebuilds_the_asset_after_log_clear(
     assert isinstance(event, JupyterEvent)
     assert event.entry.id == asset.id
     assert reopened.assets[asset.id] is event.entry
+
+
+@pytest.mark.parametrize('verb', ['activated', 'deactivated'])
+def test_focus_schema_metadata_and_repr(verb: str) -> None:
+    payload = {
+        'verb': verb,
+        'subject': '42',
+        'time': '2026-10-31T18:00:00.000Z',
+        'frontend_id': '91303ad1-d309-44aa-9679-f660356dc881',
+        'focus_seq': 2,
+        'object': {
+            'document_path': 'map.jGIS',
+            'widget_id': 'map-widget',
+            'reason': 'window_blurred',
+        },
+    }
+    path = Path(__file__).parent / 'schemas' / 'document_v1.yaml'
+    schema = yaml.safe_load(path.read_text(encoding='utf-8'))
+    jsonschema.validate(payload, schema, format_checker=jsonschema.FormatChecker())
+    event = DocumentV1Event(data=payload)
+    assert event.is_focus
+    assert not event.is_shared
+    assert event.focus_seq == 2
+    assert event.widget_id == 'map-widget'
+    assert event.reason == 'window_blurred'
+    assert event.tool == 'JupyterGIS'
+    assert dict(event.details())['tool'] == 'JupyterGIS'
+    assert Renderer.verb(event) == verb
 
 
 def test_registered_names_cannot_be_replaced() -> None:

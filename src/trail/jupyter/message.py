@@ -277,6 +277,7 @@ class Message(Detailed):
                 return
         event_cls = JupyterEvent.registry.get(self.schema, JupyterEvent)
         event = event_cls.from_message(self)
+        # activation and deactivation are recorded without save confirmation
         # todo: add burst and save handling for non-focus events separately
         event.apply(trail)
         self.event = event

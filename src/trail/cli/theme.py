@@ -58,6 +58,8 @@ VERB_STYLES: Final[dict[str, str]] = {
     "added": "class:event.created",
     "updated": "class:event.modified",
     "removed": "class:event.deleted",
+    "activated": "class:event.created",
+    "deactivated": "class:event.opened",
     "initialized": "class:event.watched",
 }
 
