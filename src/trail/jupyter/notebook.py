@@ -1,10 +1,59 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import ClassVar
 
 from trail.jupyter.event import JupyterEvent
+
+
+@dataclass(kw_only=True, slots=True, repr=False)
+class KernelSessionEvent(JupyterEvent):
+    # ai: review docstring
+    """
+    A notebook attached to a kernel, detached from it, or its kernel restarted.
+
+    Built by `Kernels`, not sent by the server.
+    """
+
+    schema: ClassVar[str] = 'trail/kernel-session/v1'
+    is_shared: ClassVar[bool] = False
+    selectable: ClassVar[tuple[str, ...]] = ('verb', 'kernel_id', 'kernel_name', 'server_path')
+
+    @property
+    def kernel_id(self) -> str | None:
+        # ai: review docstring
+        """The ID of the kernel involved in the notebook session change."""
+        out = self.data.get('kernel_id')
+        return out
+
+    @property
+    def kernel_name(self) -> str | None:
+        # ai: review docstring
+        """The name of the kernel spec reported by the server."""
+        out = self.data.get('kernel_name')
+        return out
+
+    @property
+    def server_path(self) -> str | None:
+        # ai: review docstring
+        """The notebook path relative to the reporting server's root."""
+        out = self.data.get('path')
+        return out
+
+    def details(self) -> Iterator[tuple[str, object]]:
+        # ai: review docstring
+        """
+        Include kernel details and the reported path if no local path was resolved.
+        """
+        yield from JupyterEvent.details(self)
+        for name in ('kernel_name', 'kernel_id'):
+            value = getattr(self, name)
+            if value:
+                yield name, value
+        if not self.path:
+            yield 'server_path', self.server_path
 
 
 @dataclass(kw_only=True, slots=True, repr=False)

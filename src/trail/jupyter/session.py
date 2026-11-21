@@ -7,6 +7,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from trail.jupyter.kernels import Kernels
 from trail.jupyter.message import SkipReason
 from trail.jupyter.server import Servers
 from trail.session import Session
@@ -23,7 +24,7 @@ class JupyterSession(Session):
 
     # Jupyter instance that owns the session
     _parent: Jupyter
-    # seconds between server discovery refreshes
+    # seconds between server and kernel discovery refreshes
     interval = 2.0
     # discovery task of the current run, or None
     task: asyncio.Task[None] | None = None
@@ -43,6 +44,13 @@ class JupyterSession(Session):
         # ai: review docstring
         """Open run of saves, by file path."""
         out = {}
+        return out
+
+    @cached_property
+    def kernels(self) -> Kernels:
+        # ai: review docstring
+        """The kernels that the run follows."""
+        out = Kernels(self)
         return out
 
     @property
@@ -86,12 +94,15 @@ class JupyterSession(Session):
     async def run(self) -> None:
         # ai: review docstring
         """
-        Refresh server discovery and close idle save runs each interval until the session stops.
+        Refresh discovery and close idle save runs at each interval until the session stops.
+
+        Discovery covers servers and kernels.
         """
         try:
             while True:
                 await asyncio.sleep(self.interval)
                 self.servers.refresh()
+                self.kernels.refresh()
                 self.close_runs(before=time.time() - self.run_gap)
         finally:
             if self.task is asyncio.current_task():
@@ -116,6 +127,7 @@ class JupyterSession(Session):
         try:
             for server in self.servers.values():
                 server.close('stopped')
+            self.kernels.close()
             # end the file sessions of the last saves, so their runs get them before being logged
             watchdog = self._trail.watchdog.session
             if watchdog:

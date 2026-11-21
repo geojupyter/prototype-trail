@@ -46,6 +46,8 @@ class SkipReason(StrEnum):
     UNTRACKED_CONTENTS = 'untracked contents'
     # recording raised an error
     RECORD_ERROR = 'record error'
+    # kernel connection failed or dropped
+    KERNEL_CONNECTION = 'kernel connection'
 
 
 @dataclass(kw_only=True, slots=True, repr=False)
