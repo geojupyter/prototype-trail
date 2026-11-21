@@ -1,5 +1,45 @@
 [
   {
+    "schema_id": "https://schema.jupytergis.org/events/document/v1",
+    "subject": "1445434404",
+    "verb": "created",
+    "object": {
+      "document_path": "untitled.jGIS"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/document/v1",
+    "subject": "1835998307",
+    "verb": "created",
+    "object": {
+      "document_path": "maps/untitled.jGIS"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/document/v1",
+    "subject": "3530267384",
+    "verb": "created",
+    "object": {
+      "document_path": "untitled1.jGIS"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/document/v1",
+    "subject": "3836412302",
+    "verb": "created",
+    "object": {
+      "document_path": "maps/untitled1.jGIS"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/document/v1",
+    "subject": "1928399274",
+    "verb": "opened",
+    "object": {
+      "document_path": "maps/city.jGIS"
+    }
+  },
+  {
     "schema_id": "https://schema.jupytergis.org/events/source/v1",
     "subject": "1928399274",
     "verb": "added",
@@ -280,6 +320,22 @@
     }
   },
   {
+    "schema_id": "https://schema.jupytergis.org/events/document/v1",
+    "subject": "1928399274",
+    "verb": "closed",
+    "object": {
+      "document_path": "maps/city.jGIS"
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/document/v1",
+    "subject": "2976534834",
+    "verb": "opened",
+    "object": {
+      "document_path": "maps/city.jGIS"
+    }
+  },
+  {
     "schema_id": "https://schema.jupytergis.org/events/source/v1",
     "subject": "2976534834",
     "verb": "added",
@@ -405,6 +461,14 @@
         "path": "../data/crossings.geojson",
         "resolved_path": "data/crossings.geojson"
       }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/document/v1",
+    "subject": "647599818",
+    "verb": "opened",
+    "object": {
+      "document_path": "maps/city.jGIS"
     }
   },
   {

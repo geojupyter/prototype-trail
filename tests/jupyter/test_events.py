@@ -15,6 +15,7 @@ from trail.cli.command import Query
 from trail.event import Event
 from trail.jupyter.event import JupyterEvent
 from trail.jupyter.layer import LayerEvent, LayerV1Event, SourceV1Event, _summary
+from trail.jupyter.page import DocumentV1Event
 from trail.jupyter.server import Server
 
 from .conftest import (
@@ -28,7 +29,7 @@ from .conftest import (
 
 @pytest.mark.parametrize(
     'name',
-    ['layer', 'source'],
+    ['document', 'layer', 'source'],
 )
 def test_schema_registry_and_roundtrip(
         name: str,
@@ -38,7 +39,9 @@ def test_schema_registry_and_roundtrip(
     path = Path(__file__).parent / 'schemas' / f'{name}_v1.yaml'
     schema = yaml.safe_load(path.read_text(encoding='utf-8'))
     obj = {'document_path': 'map.jGIS'}
-    if name == 'layer':
+    if name == 'document':
+        verb = 'opened'
+    elif name == 'layer':
         verb = 'updated'
         obj.update(layer_id='layer-1', old={'name': 'old'}, new={'name': 'new'})
     elif name == 'source':
@@ -177,6 +180,7 @@ def test_schema_copies_match_installed_eventfeed() -> None:
 
 
 def test_classes_are_registered_before_replay() -> None:
+    assert Event.classes['DocumentV1Event'] is DocumentV1Event
     assert Event.classes['LayerV1Event'] is LayerV1Event
     assert Event.classes['SourceV1Event'] is SourceV1Event
 
@@ -246,7 +250,8 @@ def test_baseline_history_replays(
     root = trail.dir.parent
     (root / 'maps').mkdir()
     (root / 'data').mkdir()
-    (root / 'maps' / 'city.jGIS').write_text('{}', encoding='utf-8')
+    for name in ('untitled.jGIS', 'untitled1.jGIS', 'maps/untitled.jGIS', 'maps/untitled1.jGIS', 'maps/city.jGIS'):
+        (root / name).write_text('{}', encoding='utf-8')
     tracked = {}
     for name in ('crossings.geojson', 'crossings_2026.geojson'):
         path = root / 'data' / name
@@ -264,6 +269,7 @@ def test_baseline_history_replays(
         jsonschema.validate(payload, schemas[schema_id], format_checker=jsonschema.FormatChecker())
         message = receive_and_record(server, text)
         assert message.event is not None
+    assert len(trail.events.select('cls=DocumentEvent verb=created')) == 4
     assert len(trail.events.select('cls=SourceEvent verb=updated')) == 1
     crossings = tracked['crossings.geojson'].id
     renamed = tracked['crossings_2026.geojson'].id

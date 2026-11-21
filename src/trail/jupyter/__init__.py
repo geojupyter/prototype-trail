@@ -1,8 +1,11 @@
 from trail.jupyter.event import JupyterEvent
 from trail.jupyter.jupyter import Jupyter
 from trail.jupyter.layer import LayerEvent, LayerV1Event, Source, SourceEvent, SourceV1Event
+from trail.jupyter.page import DocumentEvent, DocumentV1Event
 
 __all__ = [
+    'DocumentEvent',
+    'DocumentV1Event',
     'Jupyter',
     'JupyterEvent',
     'LayerEvent',

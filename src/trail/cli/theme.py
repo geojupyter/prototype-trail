@@ -54,6 +54,7 @@ VERB_STYLES: Final[dict[str, str]] = {
     "deleted": "class:event.deleted",
     "moved": "class:event.moved",
     "opened": "class:event.opened",
+    "closed": "class:event.opened",
     "added": "class:event.created",
     "updated": "class:event.modified",
     "removed": "class:event.deleted",

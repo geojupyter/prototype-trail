@@ -35,6 +35,8 @@ class JupyterEvent(Event):
 
     # event classes keyed by their schema URI
     registry: ClassVar[dict[str, type[JupyterEvent]]] = {}
+    # whether every view sends this message
+    is_shared: ClassVar[bool] = True
     # fields exposed by default in event selection
     selectable: ClassVar[tuple[str, ...]] = ('verb',)
 

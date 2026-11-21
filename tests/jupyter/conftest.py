@@ -10,6 +10,7 @@ import pytest
 from trail import Trail
 from trail.jupyter.layer import LayerV1Event, SourceV1Event
 from trail.jupyter.message import Message
+from trail.jupyter.page import DocumentV1Event
 from trail.jupyter.server import JSON, Secret, Server
 
 MAP_SCHEMA = 'https://schema.jupytergis.org/events/test/v1'
@@ -50,6 +51,24 @@ async def wait_until(predicate: Callable[[], bool]) -> None:
     async with asyncio.timeout(5):
         while not predicate():
             await asyncio.sleep(0.01)
+
+
+def document_event_json(
+        verb: str = 'opened',
+        path: str | None = 'map.jGIS',
+        subject: str = '42',
+        **extra: object,
+) -> str:
+    """The JSON text of a document event, such as `opened` or `closed`."""
+    payload = dict(
+        schema_id=DocumentV1Event.schema,
+        subject=subject,
+        verb=verb,
+        object={'document_path': path},
+        **extra,
+    )
+    out = json.dumps(payload)
+    return out
 
 
 def layer_event_json(
