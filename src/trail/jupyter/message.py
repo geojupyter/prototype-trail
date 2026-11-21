@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 
 # schema id prefix of JupyterGIS messages
 PREFIX = 'https://schema.jupytergis.org/events/'
+# schema id of the message that names the cell of an execute request
+NOTEBOOK = f'{PREFIX}notebook/v1'
 
 
 class SkipReason(StrEnum):
@@ -150,15 +152,22 @@ class Message(Detailed):
     def record(self) -> None:
         # ai: review docstring
         """
-        Record a JupyterGIS message as an event, or add a contents service save to a run of saves.
+        Handle the message by its schema, or skip it with a reason.
 
-        A message that cannot be recorded or added is skipped with a reason. Counts a skip on the
-        server. Keeps the message in `server.messages` unless it is unsaved, outside the server root
-        or the project, or untracked contents. Passes a kept message to `Jupyter.on_message`.
+        - A notebook message names the cell of a kernel execution.
+        - Any other JupyterGIS message is recorded as an event.
+        - A contents service save joins a run of saves.
+
+        Counts a skip on the server. Keeps the message in `server.messages` unless it is unsaved,
+        outside the server root or the project, or untracked contents. Passes a kept message to
+        `Jupyter.on_message`.
         """
         server = self.server
         try:
-            if self.schema.startswith(PREFIX):
+            if self.schema == NOTEBOOK:
+                # the page's request names the cell of a kernel's execution
+                server.servers.session.kernels.request(server, self)
+            elif self.schema.startswith(PREFIX):
                 self._record()
             else:
                 self._observe()

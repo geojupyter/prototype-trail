@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import dataclass
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
@@ -11,15 +13,76 @@ from tornado.httpclient import AsyncHTTPClient, HTTPRequest
 from tornado.websocket import websocket_connect
 
 from trail.jupyter.message import SkipReason
-from trail.jupyter.notebook import KernelSessionEvent
+from trail.jupyter.notebook import ExecutionEvent, KernelSessionEvent
 from trail.node import Node
 
 if TYPE_CHECKING:
     from tornado.websocket import WebSocketClientConnection
 
     from trail.asset import Asset
+    from trail.jupyter.message import Message
     from trail.jupyter.server import Server
     from trail.jupyter.session import JupyterSession
+
+# message types that carry output
+OUTPUTS = ('stream', 'display_data', 'execute_result', 'update_display_data')
+
+
+def _moment(header: dict[str, Any]) -> datetime:
+    # ai: review docstring
+    """Return the time of a kernel message, or now if it has no readable date."""
+    # the kernel stamps each message. A message without a stamp is dated when it arrives
+    value = header.get('date')
+    if isinstance(value, str):
+        try:
+            out = datetime.fromisoformat(value)
+        except ValueError:
+            pass
+        else:
+            if out.tzinfo is None:
+                out = out.replace(tzinfo=UTC)
+            return out
+    out = datetime.now(UTC)
+    return out
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Request:
+    # ai: review docstring
+    """What a page said about one execute request."""
+
+    # kernel the request went to
+    kernel_id: str
+    # notebook or console that sent it, or None
+    document_path: str | None = None
+    # cell that sent it, or None
+    cell_id: str | None = None
+
+
+@dataclass(slots=True, kw_only=True, eq=False)
+class _Execution:
+    # ai: review docstring
+    """One execution a kernel is running, built from its messages."""
+
+    # execute request id
+    request_id: str
+    # when the kernel went busy
+    started: datetime
+    # the code that ran
+    code: str = ''
+    # the kernel's execution number
+    execution_count: int | None = None
+    # when the code arrived
+    submitted: datetime | None = None
+    # output messages counted by kind
+    outputs: dict[str, int] = field(default_factory=dict)
+    # the error, or None
+    error: dict[str, str] | None = None
+    # the started event, once logged
+    event: ExecutionEvent | None = None
+    # pending call that logs the started event
+    timer: asyncio.TimerHandle | None = None
+
 
 @dataclass(slots=True, kw_only=True, eq=False)
 class _Kernel:
@@ -39,6 +102,8 @@ class _Kernel:
     documents: tuple[str, ...] = ()
     # the kernel process's message session, which changes when the kernel restarts
     session: str = ''
+    # running executions, by request id
+    executions: dict[str, _Execution] = field(default_factory=dict)
     # task listening to the channels
     task: asyncio.Task[None] | None = None
     # open channels connection
@@ -47,11 +112,19 @@ class _Kernel:
 
 class Kernels(Node):
     # ai: review docstring
-    """The kernels that a Jupyter session follows. Logs their sessions."""
+    """
+    The kernels that a Jupyter session follows.
+
+    Logs their executions and sessions.
+    """
 
     _parent: JupyterSession
     # seconds a websocket waits before it connects again
     backoff = 2.0
+    # seconds a started record waits for the page to name its cell
+    wait = 0.5
+    # most requests kept
+    request_limit = 10000
 
     def __init__(self, parent: JupyterSession) -> None:
         # ai: review docstring
@@ -61,6 +134,63 @@ class Kernels(Node):
         self.data: dict[tuple[str, str], _Kernel] = {}
         # session fetch task, by server url
         self.polls: dict[str, asyncio.Task[None]] = {}
+        # page requests by id, oldest first
+        self.requests: OrderedDict[str, _Request] = OrderedDict()
+
+    def request(
+            self,
+            server: Server,
+            record: Message,
+    ) -> None:
+        # ai: review docstring
+        """
+        Read a message in which a page names the cell and notebook of an execute request.
+
+        Logs the `started` event of the execution if it was waiting for this message.
+
+        Raises:
+            TypeError:
+                The message has no `object` with a string `request_id` and `kernel_id`.
+        """
+        obj = record.data.get('object')
+        if not isinstance(obj, dict):
+            raise TypeError('Expected an object')
+        request_id = obj.get('request_id')
+        kernel_id = obj.get('kernel_id')
+        if (
+            not isinstance(request_id, str)
+            or not isinstance(kernel_id, str)
+        ):
+            raise TypeError('Expected a request and a kernel id')
+        document_path = obj.get('document_path')
+        if not isinstance(document_path, str):
+            document_path = None
+        cell_id = obj.get('cell_id')
+        if not isinstance(cell_id, str):
+            cell_id = None
+        self.requests[request_id] = _Request(
+            kernel_id=kernel_id,
+            document_path=document_path,
+            cell_id=cell_id,
+        )
+        while len(self.requests) > self.request_limit:
+            self.requests.popitem(last=False)
+        record.path = (
+            document_path
+            or ''
+        )
+        kernel = self.data.get((server.json.url, kernel_id))
+        if kernel is None:
+            return
+        execution = kernel.executions.get(request_id)
+        if (
+            execution is not None
+            and execution.submitted is not None
+        ):
+            self._start(kernel, execution)
+    # no: The checks are unnecessary. We only get strings or None. We only receive messages fro Jupyter
+    #   You can simplify this and just use explicit getitem or get() or optiona lfields.
+    # no: start() is misleading; let's do `get_start()` instead.
 
     def refresh(self) -> None:
         # ai: review docstring
@@ -232,6 +362,7 @@ class Kernels(Node):
                     text = await socket.read_message()
                     if text is None:
                         break
+                    # a binary frame carries buffers, such as a widget's, and no execution
                     if isinstance(text, str):
                         self._receive(kernel, text)
             except asyncio.CancelledError:
@@ -248,21 +379,30 @@ class Kernels(Node):
             self,
             kernel: _Kernel,
             text: str,
-    ) -> None:
+    ) -> ExecutionEvent | None:
         # ai: review docstring
-        """Detect a kernel restart from its IOPub messages."""
+        """
+        Read one kernel message.
+
+        Returns:
+            The `started`, `completed` or `errored` event that the message logged, or None.
+        """
         try:
             message = json.loads(text)
         except ValueError:
-            return
+            return None
         if not isinstance(message, dict):
-            return
+            return None
         header = (
             message.get('header')
             or {}
         )
+        parent = (
+            message.get('parent_header')
+            or {}
+        )
         if message.get('channel') != 'iopub':
-            return
+            return None
         session = header.get('session')
         if (
             isinstance(session, str)
@@ -271,7 +411,95 @@ class Kernels(Node):
             if kernel.session:
                 for path in kernel.documents:
                     self._log_session(kernel, 'restarted', path)
+                kernel.executions.clear()
             kernel.session = session
+        if parent.get('msg_type') != 'execute_request':
+            return None
+        request_id = parent.get('msg_id')
+        if not isinstance(request_id, str):
+            return None
+        kind = header.get('msg_type')
+        content = (
+            message.get('content')
+            or {}
+        )
+        at = _moment(header)
+        execution = kernel.executions.get(request_id)
+        if execution is None:
+            # an execution whose start was missed is not logged
+            if (
+                kind != 'status'
+                or content.get('execution_state') != 'busy'
+            ):
+                return None
+            execution = _Execution(request_id=request_id, started=at)
+            kernel.executions[request_id] = execution
+            return None
+        if kind == 'execute_input':
+            execution.code = str(content.get('code', ''))
+            count = content.get('execution_count')
+            if type(count) is int:
+                execution.execution_count = count
+            execution.submitted = at
+            if request_id in self.requests:
+                out = self._start(kernel, execution)
+                return out
+            # the page's message about the request may still be on its way
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                out = self._start(kernel, execution)
+                return out
+            execution.timer = loop.call_later(self.wait, self._start, kernel, execution)
+            return None
+        if kind in OUTPUTS:
+            execution.outputs[kind] = execution.outputs.get(kind, 0) + 1
+            return None
+        if kind == 'error':
+            execution.error = {
+                'ename': str(content.get('ename', '')),
+                'evalue': str(content.get('evalue', '')),
+            }
+            return None
+        if (
+            kind == 'status'
+            and content.get('execution_state') == 'idle'
+        ):
+            del kernel.executions[request_id]
+            if execution.submitted is None:
+                return None
+            self._start(kernel, execution)
+            if execution.error is None:
+                verb = 'completed'
+            else:
+                verb = 'errored'
+            out = self._log(kernel, execution, verb, at)
+            return out
+        return None
+
+    def _start(
+            self,
+            kernel: _Kernel,
+            execution: _Execution,
+    ) -> ExecutionEvent | None:
+        # ai: review docstring
+        """
+        Log the `started` event of an execution, once.
+
+        Returns:
+            The event, or None if it was logged before or the code has not arrived.
+        """
+        if execution.timer is not None:
+            execution.timer.cancel()
+            execution.timer = None
+        if (
+            execution.event is not None
+            or execution.submitted is None
+        ):
+            return None
+        out = self._log(kernel, execution, 'started', execution.submitted)
+        execution.event = out
+        return out
 
     def _resolve(
             self,
@@ -318,6 +546,53 @@ class Kernels(Node):
         out = (str(located), asset)
         return out
 
+    def _log(
+            self,
+            kernel: _Kernel,
+            execution: _Execution,
+            verb: str,
+            at: datetime,
+    ) -> ExecutionEvent:
+        # ai: review docstring
+        """Log an execution event at the given time."""
+        # the page that sent the request names its document, even on a kernel shared by several
+        request = self.requests.get(execution.request_id)
+        if (
+            request is not None
+            and request.document_path
+        ):
+            local_path, asset = self._resolve(kernel, request.document_path)
+        else:
+            local_path, asset = self._resolve(kernel)
+        data: dict[str, Any] = {
+            'verb': verb,
+            'kernel_id': kernel.id,
+            'kernel_session': kernel.session,
+            'request_id': execution.request_id,
+            'execution_count': execution.execution_count,
+            'code': execution.code,
+            'paths': list(kernel.paths),
+            'started_at': execution.started.isoformat(),
+        }
+        if request is not None:
+            data['cell_id'] = request.cell_id
+            data['document_path'] = request.document_path
+        if verb != 'started':
+            data['ended_at'] = at.isoformat()
+            data['outputs'] = dict(execution.outputs)
+            data['error'] = execution.error
+            if execution.event is not None:
+                data['started_id'] = execution.event.id
+        event = ExecutionEvent(
+            data=data,
+            server=kernel.server.json.url,
+            path=local_path,
+            timestamp=at,
+        )
+        event.entry = asset
+        event.apply(self._trail)
+        return event
+
     def _log_session(
             self,
             kernel: _Kernel,
@@ -349,6 +624,9 @@ class Kernels(Node):
         kernel = self.data.pop(key, None)
         if kernel is None:
             return
+        for execution in kernel.executions.values():
+            if execution.timer is not None:
+                execution.timer.cancel()
         if kernel.socket is not None:
             kernel.socket.close()
         if (

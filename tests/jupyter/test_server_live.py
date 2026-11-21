@@ -8,16 +8,20 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from tornado.httpclient import AsyncHTTPClient, HTTPRequest
+from tornado.websocket import websocket_connect
 
 from trail import Trail
 from trail.event import FileAccessEvent
-from trail.jupyter.notebook import ContentsServiceV1Event
+from trail.jupyter.notebook import ContentsServiceV1Event, ExecutionEvent, KernelSessionEvent
 from trail.jupyter.session import JupyterSession
+
+from .conftest import receive_and_record
 
 # a token per test process, so a test never talks to another process's server
 TOKEN = f'trail-{uuid4().hex}'
@@ -109,6 +113,173 @@ def make_project_with_notebook(tmp_path: Path) -> Path:
     (root / '.ontrail').write_text('./\n*.ipynb\n', encoding='utf-8')
     (root / 'analysis.ipynb').write_text(json.dumps(NOTEBOOK), encoding='utf-8')
     return root
+
+
+def kernel_execute_request_json(
+        code: str,
+        cell: str,
+        request: str,
+) -> str:
+    """The websocket message that runs `code` in a kernel, as JupyterLab sends it."""
+    header = {
+        'msg_id': request,
+        'msg_type': 'execute_request',
+        'session': uuid4().hex,
+        'username': 'test',
+        'version': '5.3',
+        'date': datetime.now(UTC).isoformat(),
+    }
+    message = {
+        'header': header,
+        'parent_header': {},
+        'metadata': {'cellId': cell},
+        'content': {
+            'code': code,
+            'silent': False,
+            'store_history': True,
+            'user_expressions': {},
+            'allow_stdin': False,
+        },
+        'channel': 'shell',
+    }
+    out = json.dumps(message)
+    return out
+
+
+def cell_request_event_json(
+        request: str,
+        cell: str,
+        kernel: str,
+) -> str:
+    """The event JupyterLab emits for a cell request, as the server forwards it."""
+    payload = {
+        'schema_id': 'https://schema.jupytergis.org/events/notebook/v1',
+        'verb': 'requested',
+        'object': {
+            'document_path': 'analysis.ipynb',
+            'kernel_id': kernel,
+            'request_id': request,
+            'cell_id': cell,
+        },
+    }
+    out = json.dumps(payload)
+    return out
+
+
+# each kernel's code: a cell with output, then a slow failing cell, and what the kernel publishes
+KERNELS = {
+    'python3': (
+        "print('hi')\n41 + 1",
+        'import time\ntime.sleep(1)\n1 / 0',
+        {'stream': 1, 'execute_result': 1},
+        'ZeroDivisionError',
+    ),
+    # bash_kernel reports a failing command with an empty error name and its exit code
+    'bash': ('echo hi', 'sleep 1; ls /does-not-exist', {'stream': 1}, ''),
+}
+
+
+def installed_kernelspec_names() -> set[str]:
+    """The names of the installed kernels. Empty without `jupyter_client`."""
+    try:
+        from jupyter_client.kernelspec import KernelSpecManager
+    except ImportError:
+        return set()
+    out = set(KernelSpecManager().find_kernel_specs())
+    return out
+
+
+@pytest.mark.parametrize('name', sorted(KERNELS))
+def test_a_real_kernel_is_followed_from_attach_to_detach(
+        name: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip('jupyter_server')
+    if name not in installed_kernelspec_names():
+        pytest.skip(f'no {name} kernel is installed')
+    working, failing, outputs, ename = KERNELS[name]
+    root = make_project_with_notebook(tmp_path)
+    monkeypatch.setattr(JupyterSession, 'interval', 0.2)
+    trail = Trail(root)
+
+    async def run(url: str) -> None:
+        await wait_until_server_answers(url)
+        trail.jupyter.connect(url=url, token=TOKEN, root=root)
+        async with trail.jupyter.session:
+            session = await request_jupyter_server(
+                f'{url}api/sessions',
+                'POST',
+                {'path': 'analysis.ipynb', 'type': 'notebook', 'name': '', 'kernel': {'name': name}},
+            )
+            kernel_id = session['kernel']['id']
+            kernels = trail.jupyter.session.kernels
+            await wait_until(
+                lambda: getattr(kernels.data.get((url, kernel_id)), 'socket', None) is not None,
+            )
+            # the listener is connected once the kernel's first broadcast reached it
+            await asyncio.sleep(1)
+            host = url.removeprefix('http://')
+            channels = f'ws://{host}api/kernels/{kernel_id}/channels?session_id={uuid4().hex}'
+            request = HTTPRequest(channels, headers={'Authorization': f'token {TOKEN}'})
+            client = await websocket_connect(request)
+            server = trail.jupyter.session.servers[url]
+            first = uuid4().hex
+            second = uuid4().hex
+            # the page's message for the first request arrives before the kernel's input, and
+            # for the second one after it
+            receive_and_record(server, cell_request_event_json(first, 'cell-a', kernel_id))
+            client.write_message(kernel_execute_request_json(working, 'cell-a', first))
+            client.write_message(kernel_execute_request_json(failing, 'cell-b', second))
+            kernel = kernels.data[url, kernel_id]
+
+            def is_second_execution_submitted() -> bool:
+                """The kernel echoed the input of the second request."""
+                execution = kernel.executions.get(second)
+                is_submitted = (
+                    execution is not None
+                    and execution.submitted is not None
+                )
+                return is_submitted
+
+            await wait_until(is_second_execution_submitted)
+            receive_and_record(server, cell_request_event_json(second, 'cell-b', kernel_id))
+
+            def are_two_executions_finished() -> bool:
+                """Two executions have completed or errored."""
+                out = len(trail.events.select('cls=ExecutionEvent not verb=started')) >= 2
+                return out
+
+            await wait_until(are_two_executions_finished)
+            client.close()
+            await request_jupyter_server(f"{url}api/sessions/{session['id']}", 'DELETE')
+            await wait_until(
+                lambda: len(trail.events.select('cls=KernelSessionEvent verb=detached')) == 1,
+            )
+
+    with running_jupyter_server(root) as url:
+        asyncio.run(run(url))
+    asset = trail.assets[root / 'analysis.ipynb']
+    executions = [
+        event
+        for event in trail.events
+        if isinstance(event, ExecutionEvent)
+    ]
+    assert [
+        (event.verb, event.execution_count)
+        for event in executions
+    ] == [('started', 1), ('completed', 1), ('started', 2), ('errored', 2)]
+    assert {event.entry for event in executions} == {asset}
+    assert [event.cell_id for event in executions] == ['cell-a', 'cell-a', 'cell-b', 'cell-b']
+    assert executions[1].data['outputs'] == outputs
+    assert executions[3].data['error']['ename'] == ename
+    sessions = [
+        (event.verb, event.server_path)
+        for event in trail.events
+        if isinstance(event, KernelSessionEvent)
+    ]
+    assert sessions == [('attached', 'analysis.ipynb'), ('detached', 'analysis.ipynb')]
+
 
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='only inotify reports closes')
