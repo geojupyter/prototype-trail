@@ -14,7 +14,7 @@ from trail.asset import Asset
 from trail.cli.command import Query
 from trail.event import Event
 from trail.jupyter.event import JupyterEvent
-from trail.jupyter.layer import LayerEvent, LayerV1Event, _summary
+from trail.jupyter.layer import LayerEvent, LayerV1Event, SourceV1Event, _summary
 from trail.jupyter.server import Server
 
 from .conftest import (
@@ -26,7 +26,10 @@ from .conftest import (
 )
 
 
-@pytest.mark.parametrize('name', ['layer'])
+@pytest.mark.parametrize(
+    'name',
+    ['layer', 'source'],
+)
 def test_schema_registry_and_roundtrip(
         name: str,
         trail: Trail,
@@ -38,6 +41,13 @@ def test_schema_registry_and_roundtrip(
     if name == 'layer':
         verb = 'updated'
         obj.update(layer_id='layer-1', old={'name': 'old'}, new={'name': 'new'})
+    elif name == 'source':
+        verb = 'updated'
+        obj.update(
+            source_id='S1',
+            old=source_reference_dict('a.geojson'),
+            new=source_reference_dict('b.geojson'),
+        )
     payload = {
         'subject': '42',
         'verb': verb,
@@ -168,6 +178,7 @@ def test_schema_copies_match_installed_eventfeed() -> None:
 
 def test_classes_are_registered_before_replay() -> None:
     assert Event.classes['LayerV1Event'] is LayerV1Event
+    assert Event.classes['SourceV1Event'] is SourceV1Event
 
 
 def test_query_preserves_payload_paths_and_resolves_entry_paths(
@@ -253,10 +264,14 @@ def test_baseline_history_replays(
         jsonschema.validate(payload, schemas[schema_id], format_checker=jsonschema.FormatChecker())
         message = receive_and_record(server, text)
         assert message.event is not None
+    assert len(trail.events.select('cls=SourceEvent verb=updated')) == 1
     crossings = tracked['crossings.geojson'].id
     renamed = tracked['crossings_2026.geojson'].id
     assert len(trail.events.select(f'cls=LayerEvent source.asset={crossings}')) == 4
     assert len(trail.events.select(f'cls=LayerEvent source.asset={renamed}')) == 2
+    [update] = trail.events.select('cls=SourceEvent verb=updated')
+    assert update.new.asset.id == renamed
+    assert update.old.asset.id == crossings
     remote = trail.events.select('cls=LayerEvent is_local=false')
     assert [event.verb for event in remote] == ['added', 'removed']
     assert all(

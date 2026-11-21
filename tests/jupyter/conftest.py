@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from trail import Trail
-from trail.jupyter.layer import LayerV1Event
+from trail.jupyter.layer import LayerV1Event, SourceV1Event
 from trail.jupyter.message import Message
 from trail.jupyter.server import JSON, Secret, Server
 
@@ -75,6 +75,32 @@ def layer_event_json(
     )
     out = json.dumps(payload)
     return out
+
+
+def source_event_json(
+        verb: str = 'updated',
+        path: str | None = 'map.jGIS',
+        subject: str = '42',
+        **extra: object,
+) -> str:
+    """The JSON text of a source event. `source_id`, `old` and `new` go in `object`."""
+    obj = {
+        'document_path': path,
+        'source_id': extra.pop('source_id', 'S1'),
+    }
+    for name in ('old', 'new'):
+        if name in extra:
+            obj[name] = extra.pop(name)
+    payload = dict(
+        schema_id=SourceV1Event.schema,
+        subject=subject,
+        verb=verb,
+        object=obj,
+        **extra,
+    )
+    out = json.dumps(payload)
+    return out
+
 
 
 def source_reference_dict(

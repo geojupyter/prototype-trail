@@ -7,8 +7,9 @@ from pathlib import Path
 import pytest
 
 from trail import Trail
+from trail.cli.render import Renderer
 from trail.event import AddAssetEvent
-from trail.jupyter.layer import LayerEvent, LayerV1Event
+from trail.jupyter.layer import LayerEvent, LayerV1Event, SourceV1Event
 from trail.jupyter.message import Message
 from trail.jupyter.server import JSON, Secret, Server
 
@@ -17,6 +18,7 @@ from .conftest import (
     layer_event_json,
     map_event_json,
     receive_and_record,
+    source_event_json,
     source_reference_dict,
     wait_until,
 )
@@ -295,6 +297,47 @@ def test_layers_link_a_tracked_resource(
         assert rebuilt.source is not None
         assert rebuilt.source.asset is reopened.assets[asset.id]
         assert rebuilt.to_record() == event.to_record()
+
+
+def test_source_update_links_old_and_new(
+        trail: Trail,
+        server: Server,
+) -> None:
+    root = trail.dir.parent
+    old = root / 'old.geojson'
+    new = root / 'new.geojson'
+    for path in (old, new):
+        path.write_text('{}', encoding='utf-8')
+    [old_asset] = trail.assets.add({old: None})
+    text = source_event_json(
+        'updated',
+        local=False,
+        old=source_reference_dict('old.geojson'),
+        new=source_reference_dict('new.geojson'),
+    )
+    message = receive_and_record(server, text)
+    event = message.event
+    assert isinstance(event, SourceV1Event)
+    assert event.is_local is False
+    assert event.new.path == str(new)
+    assert event.new.asset is None
+    assert event.old.asset is old_asset
+    rows = dict(event.details())
+    assert rows['old'] == 'GeoJSONSource'
+    assert rows['old.path'] == str(old)
+    assert rows['new'] == 'GeoJSONSource'
+    assert rows['new.asset'] == 'untracked'
+    assert rows['old.asset'] == old_asset.id
+    assert Renderer.verb(event) == 'updated'
+    removed: Message = receive_and_record(
+        server,
+        source_event_json('removed', old=source_reference_dict('old.geojson')),
+    )
+    event = removed.event
+    assert isinstance(event, SourceV1Event)
+    assert event.old.asset is old_asset
+    assert event.new is None
+
 
 
 def test_source_follows_a_known_rename(

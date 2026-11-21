@@ -126,6 +126,15 @@ class JupyterEvent(Event):
         out = self.data.get('verb', '')
         return out
 
+    @property
+    def is_local(self) -> bool | None:
+        # ai: review docstring
+        """Whether the reporting view made the change, or None if unknown."""
+        is_local = self.data.get('local')
+        if type(is_local) is not bool:
+            return None
+        return is_local
+
     def details(self) -> Iterator[tuple[str, object]]:
         # ai: review docstring
         """Include the schema and the action details when known."""
@@ -134,3 +143,5 @@ class JupyterEvent(Event):
             yield 'schema', self.schema
         if self.verb:
             yield 'verb', self.verb
+        if self.is_local is not None:
+            yield 'local', self.is_local

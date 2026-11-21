@@ -1,6 +1,6 @@
 from trail.jupyter.event import JupyterEvent
 from trail.jupyter.jupyter import Jupyter
-from trail.jupyter.layer import LayerEvent, LayerV1Event, Source
+from trail.jupyter.layer import LayerEvent, LayerV1Event, Source, SourceEvent, SourceV1Event
 
 __all__ = [
     'Jupyter',
@@ -8,4 +8,6 @@ __all__ = [
     'LayerEvent',
     'LayerV1Event',
     'Source',
+    'SourceEvent',
+    'SourceV1Event',
 ]

@@ -211,15 +211,6 @@ class LayerEvent(JupyterEvent):
         return out
 
     @property
-    def is_local(self) -> bool | None:
-        # ai: review docstring
-        """Whether the reporting view made the change, or None if unknown."""
-        is_local = self.data.get('local')
-        if type(is_local) is not bool:
-            return None
-        return is_local
-
-    @property
     def layer_id(self) -> str | None:
         # ai: review docstring
         """The layer ID in the map document, or None if the message omits it."""
@@ -307,11 +298,8 @@ class LayerEvent(JupyterEvent):
 
     def details(self) -> Iterator[tuple[str, object]]:
         # ai: review docstring
-        """Include the layer's origin, identity and data source when known."""
+        """Include the layer identity and data source when known."""
         yield from JupyterEvent.details(self)
-        is_local = self.is_local
-        if is_local is not None:
-            yield 'local', is_local
         if self.layer_id is not None:
             yield 'layer_id', self.layer_id
         if self.layer is not None:
@@ -434,3 +422,89 @@ def _summary(value: object) -> str | None:
 @dataclass(kw_only=True, slots=True, repr=False)
 class LayerV1Event(LayerEvent):
     schema: ClassVar[str] = 'https://schema.jupytergis.org/events/layer/v1'
+
+
+@dataclass(kw_only=True, slots=True, repr=False)
+class SourceEvent(JupyterEvent):
+    # ai: review docstring
+    """
+    A source added, updated or removed in a map.
+
+    A source is the data a layer reads.
+    """
+
+    selectable: ClassVar[tuple[str, ...]] = ('verb', 'source_id', 'is_local')
+
+    # data file Trail found for the source before the change, or None if it found none
+    old: Source | None = field(default=None, repr=False)
+    # data file Trail found for the source after the change, or None if it found none
+    new: Source | None = field(default=None, repr=False)
+
+    @classmethod
+    def from_message(
+            cls,
+            message: Message,
+            /,
+            **fields: object,
+    ) -> JupyterEvent:
+        # ai: review docstring
+        """Build the event for a message, with the data files of its old and new references."""
+        for name in ('old', 'new'):
+            fields[name] = Source.from_message(message, name)
+        # slots=True replaces the class that zero-argument super() captures
+        out = super(SourceEvent, cls).from_message(message, **fields)
+        return out
+
+    @classmethod
+    def from_record(
+            cls,
+            /,
+            trail: Trail,
+            resolved_entry: Entry | None = None,
+            **record: object,
+    ) -> Event:
+        # ai: review docstring
+        """Rebuild an event from one record of the log, with its sources."""
+        for name in ('old', 'new'):
+            source = record.get(name)
+            if source is not None:
+                record[name] = Source.from_record(trail, **source)
+        # a call through a base class would dispatch back here by the record's class name
+        out = super(SourceEvent, cls).from_record(trail, resolved_entry, **record)
+        return out
+
+    def to_record(self) -> dict:
+        # ai: review docstring
+        """Return the event as one record of the log, with its sources as dicts."""
+        out = JupyterEvent.to_record(self)
+        for name in ('old', 'new'):
+            source = getattr(self, name)
+            if source is not None:
+                out[name] = source.to_record()
+        return out
+
+    @property
+    def source_id(self) -> str | None:
+        # ai: review docstring
+        """The source ID in the map document, or None if the message omits it."""
+        out = (
+            self.data
+            .get('object', {})
+            .get('source_id')
+        )
+        return out
+
+    def details(self) -> Iterator[tuple[str, object]]:
+        # ai: review docstring
+        """Include the source ID and the sources before and after the change."""
+        yield from JupyterEvent.details(self)
+        if self.source_id is not None:
+            yield 'source_id', self.source_id
+        obj = self.data.get('object', {})
+        yield from Source.details_for('old', self.old, obj.get('old'))
+        yield from Source.details_for('new', self.new, obj.get('new'))
+
+
+@dataclass(kw_only=True, slots=True, repr=False)
+class SourceV1Event(SourceEvent):
+    schema: ClassVar[str] = 'https://schema.jupytergis.org/events/source/v1'
