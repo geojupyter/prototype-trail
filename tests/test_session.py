@@ -15,7 +15,7 @@ from watchdog.events import FileModifiedEvent, FileMovedEvent, FileOpenedEvent
 
 from trail import Trail
 from trail.event import AddAssetEvent, Event, WatchdogEvent
-from trail.session import Arrival
+from trail.watchdog import Arrival
 
 
 class StubLoop:
