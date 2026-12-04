@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The conception and evolution of noWorkflow</title>
+  <style>
+:root {
+    color-scheme: dark;
+    --text: #fbfb78;
+    --rule: #373722;
+    --link: #a8c7ff;
+}
+
+body {
+    box-sizing: border-box;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 3rem clamp(1.15rem, 4vw, 2.7rem) 4rem;
+    background: #000;
+    color: var(--text);
+    font: 17px/1.64 system-ui, sans-serif;
+}
+
+h1, h2, strong { color: #ffff00; }
+h1 { margin: 0 0 1rem; font-size: clamp(2rem, 6vw, 3rem); line-height: 1.1; }
+h2 { margin: 2.5rem 0 0.8rem; font-size: clamp(1.35rem, 4vw, 1.65rem); line-height: 1.27; }
+p { margin: 0 0 1.1rem; }
+a { color: var(--link); }
+code { padding: 0.1em 0.25em; background: #191907; border-radius: 3px; font-size: 0.91em; }
+table { width: 100%; border-collapse: collapse; margin: 1.2rem 0; text-align: left; }
+th, td { padding: 0.55rem 0.65rem 0.55rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; text-align: left; }
+th { color: #ffff00; }
+@media (max-width: 500px) {
+    body { padding-top: 1.7rem; font-size: 16px; }
+    table { font-size: 0.9em; }
+}
+h3 { margin: 1.65em 0 0.55em; color: #ffff00; font-size: 1.12em; }
+article > pre { margin: 1.1em 0; padding: 0.9em 1em; overflow-x: auto; background: #141405; border-radius: 8px; }
+article > pre code { color: #d8b4fe; padding: 0; background: none; }
+td, th { overflow-wrap: anywhere; }
+.archive-guide, .figure-source { padding: 0.55em 0.75em; border: 1px solid var(--rule); border-radius: 6px; }
+.archive-guide { font-size: 0.87em; margin: 0 0 2em; }
+.archive-guide p { margin: 0.85em 0 0; }
+.figure-source { margin: 0 0 1.4em; }
+summary { cursor: pointer; }
+.figure-source summary span { margin-inline-start: 0.65em; font-size: 0.78em; color: #b1b197; }
+.figure-source pre { margin: 0.9em 0 0; max-height: 25em; overflow: auto; font-size: 0.8em; }
+.figure-source pre code { color: inherit; background: none; padding: 0; }
+  </style>
+</head>
+<body>
+  <details class="archive-guide">
+    <summary>Replay in ChatGPT</summary>
+    <p>Read the raw source of the attached HTML. Reproduce the article in this chat as written. Keep its headings, short paragraphs, lists, formatted Markdown tables, and fenced code blocks in place. At each data-chat-figure marker, decode the HTML entities in the nested code block and render that exact fragment as a native in-chat HTML visualization. Place all six visualizations in their original positions at the conversation’s available width. If native HTML visualizations are unavailable in this chat, tell me directly.</p>
+  </details>
+  <article>
+<h1 id="the-conception-and-evolution-of-noworkflow">The conception and
+evolution of noWorkflow</h1>
+<p>noWorkflow 2 records how a Python program produced its results.
+<strong>Start with an output and trace it back to its inputs, or compare
+two runs to see what changed.</strong> Each recorded run is a
+<strong>trial</strong>.</p>
+<h2 id="1-what-does-provenance-tell-you">1. What does provenance tell
+you?</h2>
+<p><strong>Provenance</strong> is the history of how a result was
+produced. A file is an <strong>entity</strong>, and a function call that
+reads or writes it is an <strong>activity</strong>. The arrows below
+follow the data from input to result.</p>
+<details class="figure-source" data-chat-figure="file-provenance">
+  <summary>File provenance through two activities <span>Figure source</span></summary>
+  <pre><code class="language-html">&lt;div id="noworkflow-file-provenance" style="width:100%;background:#000" role="img" aria-label="File provenance from input.csv through preprocessing and analysis to results.csv."&gt;
+&lt;svg font-family="-apple-system, BlinkMacSystemFont, &amp;quot;Segoe UI&amp;quot;, sans-serif" font-weight="430" data-d-component="svg" fill="currentColor" style="color:rgb(255, 255, 0)" viewBox="0 0 340 255" width="100%" xmlns="http://www.w3.org/2000/svg"&gt;&lt;ellipse cx="170" cy="24" rx="80" ry="20" fill="#64748b" fill-opacity=".13" stroke="#888"/&gt;&lt;text x="170" y="22" font-size="12" fill="currentColor" text-anchor="middle"&gt;input.csv&lt;/text&gt;&lt;text x="170" y="34" font-size="9" fill="currentColor" text-anchor="middle"&gt;File entity&lt;/text&gt;&lt;ellipse cx="170" cy="126" rx="80" ry="20" fill="#64748b" fill-opacity=".13" stroke="#888"/&gt;&lt;text x="170" y="124" font-size="12" fill="currentColor" text-anchor="middle"&gt;prepared.csv&lt;/text&gt;&lt;text x="170" y="136" font-size="9" fill="currentColor" text-anchor="middle"&gt;File entity&lt;/text&gt;&lt;ellipse cx="170" cy="228" rx="80" ry="20" fill="#64748b" fill-opacity=".13" stroke="#888"/&gt;&lt;text x="170" y="226" font-size="12" fill="currentColor" text-anchor="middle"&gt;results.csv&lt;/text&gt;&lt;text x="170" y="238" font-size="9" fill="currentColor" text-anchor="middle"&gt;File entity&lt;/text&gt;&lt;rect x="93" y="54" width="154" height="35" rx="4" stroke="#3b82f6" fill="#3b82f6" fill-opacity=".12"/&gt;&lt;text x="170" y="76" font-size="12" font-weight="bold" fill="currentColor" text-anchor="middle"&gt;preprocess()&lt;/text&gt;&lt;rect x="93" y="156" width="154" height="35" rx="4" stroke="#3b82f6" fill="#3b82f6" fill-opacity=".12"/&gt;&lt;text x="170" y="178" font-size="12" font-weight="bold" fill="currentColor" text-anchor="middle"&gt;analyze()&lt;/text&gt;&lt;path d="M170 44 V54 M166 49 L170 54 L174 49" fill="none" stroke="#888"/&gt;&lt;text x="182" y="52" fill="currentColor" font-size="9"&gt;Read&lt;/text&gt;&lt;path d="M170 89 V106 M166 101 L170 106 L174 101" fill="none" stroke="#888"/&gt;&lt;text x="182" y="100.5" fill="currentColor" font-size="9"&gt;Write&lt;/text&gt;&lt;path d="M170 146 V156 M166 151 L170 156 L174 151" fill="none" stroke="#888"/&gt;&lt;text x="182" y="154" fill="currentColor" font-size="9"&gt;Read&lt;/text&gt;&lt;path d="M170 191 V208 M166 203 L170 208 L174 203" fill="none" stroke="#888"/&gt;&lt;text x="182" y="202.5" fill="currentColor" font-size="9"&gt;Write&lt;/text&gt;&lt;/svg&gt;
+&lt;/div&gt;</code></pre>
+</details>
+<h3 id="why-keep-a-history-of-trials">Why keep a history of trials?</h3>
+<p>Two experiments can branch from the same baseline. In the paper, one
+branch changes the number of principal components and the other changes
+the classifier. Both can be compared with the baseline to isolate the
+effect of each change.</p>
+<details class="figure-source" data-chat-figure="trial-branches">
+  <summary>Branching experiment history <span>Figure source</span></summary>
+  <pre><code class="language-html">&lt;div id="noworkflow-trial-branches" style="width:100%"&gt;
+&lt;svg xmlns="http://www.w3.org/2000/svg" width="100%" style="display:block;height:auto"
+     viewBox="0 0 744 258" role="img" aria-labelledby="title description"
+     font-family="system-ui, sans-serif"&gt;
+&lt;title id="title"&gt;Experiment history branches&lt;/title&gt;
+&lt;desc id="description"&gt;The baseline uses three components and a random forest. Each branch changes one choice.&lt;/desc&gt;
+&lt;rect width="100%" height="100%" fill="#000000"/&gt;
+&lt;defs&gt;
+  &lt;marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"&gt;
+    &lt;path d="M0 0 L10 5 L0 10 z" fill="#888888"/&gt;
+  &lt;/marker&gt;
+&lt;/defs&gt;
+&lt;path d="M372 112 V143 H191 V164" fill="none" stroke="#888888" stroke-width="2.3" marker-end="url(#arrow)"/&gt;
+&lt;path d="M372 112 V143 H553 V164" fill="none" stroke="#888888" stroke-width="2.3" marker-end="url(#arrow)"/&gt;
+&lt;rect x="187" y="20" width="370" height="92" rx="17" fill="#3b82f6" fill-opacity="0.12" stroke="#3b82f6" stroke-width="2"/&gt;
+&lt;text x="372.0" y="61.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle"&gt;Baseline trial&lt;/text&gt;
+&lt;text x="372.0" y="90.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle"&gt;3 components · random forest&lt;/text&gt;
+&lt;rect x="18" y="166" width="346" height="76" rx="17" fill="#10b759" fill-opacity="0.12" stroke="#10b759" stroke-width="2"/&gt;
+&lt;text x="191.0" y="199.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle"&gt;Change components&lt;/text&gt;
+&lt;text x="191.0" y="228.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle"&gt;Keep the random forest&lt;/text&gt;
+&lt;rect x="380" y="166" width="346" height="76" rx="17" fill="#a855f7" fill-opacity="0.12" stroke="#a855f7" stroke-width="2"/&gt;
+&lt;text x="553.0" y="199.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle"&gt;Change classifier&lt;/text&gt;
+&lt;text x="553.0" y="228.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle"&gt;Keep 3 components&lt;/text&gt;
+&lt;/svg&gt;
+&lt;/div&gt;</code></pre>
+</details>
+<h2 id="2-what-does-a-trial-record">2. What does a trial record?</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Provenance type</th>
+<th>Question it answers</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Definition</strong></td>
+<td>What does the code specify?</td>
+<td>An expression and its source location</td>
+</tr>
+<tr class="even">
+<td><strong>Deployment</strong></td>
+<td>What environment did the run use?</td>
+<td>The Python version and the libraries actually imported</td>
+</tr>
+<tr class="odd">
+<td><strong>Execution</strong></td>
+<td>What happened during the run?</td>
+<td>Calls, computed values, and files read or written</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-how-does-noworkflow-collect-it">3. How does noWorkflow collect
+it?</h2>
+<p>Early versions listened for Python’s profiling and tracing events and
+inferred which source code produced them. Version 2 adds recording
+operations to the <strong>abstract syntax tree</strong>, Python’s
+internal representation of the source. Each observation can then point
+directly to the expression that produced it.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What it records</th>
+<th>What that means in practice</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Code component</strong></td>
+<td>A piece of source, such as an addition inside a loop</td>
+</tr>
+<tr class="even">
+<td><strong>Evaluation</strong></td>
+<td>One value produced by that component. The same addition can produce
+100 evaluations in a 100-iteration loop.</td>
+</tr>
+<tr class="odd">
+<td><strong>Activation</strong></td>
+<td>One execution of a function or other block. Calling a function twice
+creates two activations.</td>
+</tr>
+<tr class="even">
+<td><strong>Import</strong></td>
+<td>A module loaded during the run, including imports chosen by runtime
+conditions</td>
+</tr>
+<tr class="odd">
+<td><strong>File access</strong></td>
+<td>The path, read or write mode, and the activation responsible for an
+intercepted open</td>
+</tr>
+</tbody>
+</table>
+<h2 id="4-where-do-the-records-and-file-versions-go">4. Where do the
+records and file versions go?</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Store</th>
+<th>What it holds</th>
+<th>Question it answers</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>SQLite</strong></td>
+<td>The file path, access mode, activation, and available content
+hashes</td>
+<td>Which call wrote this file?</td>
+</tr>
+<tr class="even">
+<td><strong>Content store</strong></td>
+<td>Captured file bytes, identified by their hashes</td>
+<td>What did this version of the file contain?</td>
+</tr>
+</tbody>
+</table>
+<details class="figure-source" data-chat-figure="records-and-content">
+  <summary>Access records and file contents <span>Figure source</span></summary>
+  <pre><code class="language-html">&lt;div id="noworkflow-records-and-content" style="width:100%"&gt;
+&lt;svg xmlns="http://www.w3.org/2000/svg" width="100%" style="display:block;height:auto"
+     viewBox="0 0 744 262" role="img" aria-labelledby="title description"
+     font-family="system-ui, sans-serif"&gt;
+&lt;title id="title"&gt;The access record links a call and file contents&lt;/title&gt;
+&lt;desc id="description"&gt;SQLite stores path, mode, activation ID, and available hashes. A hash identifies data in the content store.&lt;/desc&gt;
+&lt;rect width="100%" height="100%" fill="#000000"/&gt;
+&lt;defs&gt;
+  &lt;marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"&gt;
+    &lt;path d="M0 0 L10 5 L0 10 z" fill="#888888"/&gt;
+  &lt;/marker&gt;
+&lt;/defs&gt;
+&lt;path d="M372 110 V134 H191 V174" fill="none" stroke="#888888" stroke-width="2.3" marker-end="url(#arrow)"/&gt;
+&lt;path d="M372 110 V134 H553 V174" fill="none" stroke="#888888" stroke-width="2.3" marker-end="url(#arrow)"/&gt;
+&lt;rect x="148" y="16" width="448" height="94" rx="17" fill="#3b82f6" fill-opacity="0.12" stroke="#3b82f6" stroke-width="2"/&gt;
+&lt;text x="372.0" y="58.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle"&gt;SQLite access record&lt;/text&gt;
+&lt;text x="372.0" y="87.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle"&gt;Path · mode · activation ID · hashes&lt;/text&gt;
+&lt;text x="191" y="158" font-size="16" fill="#d5d59a" font-weight="400" text-anchor="end"&gt;Activation ID&lt;/text&gt;
+&lt;text x="569" y="158" font-size="16" fill="#d5d59a" font-weight="400" text-anchor="start"&gt;Content hash&lt;/text&gt;
+&lt;rect x="18" y="176" width="346" height="70" rx="17" fill="#10b759" fill-opacity="0.12" stroke="#10b759" stroke-width="2"/&gt;
+&lt;text x="191.0" y="206.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle"&gt;Activation&lt;/text&gt;
+&lt;text x="191.0" y="235.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle"&gt;The call that used the file&lt;/text&gt;
+&lt;rect x="380" y="176" width="346" height="70" rx="17" fill="#a855f7" fill-opacity="0.12" stroke="#a855f7" stroke-width="2"/&gt;
+&lt;text x="553.0" y="206.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle"&gt;Content store&lt;/text&gt;
+&lt;text x="553.0" y="235.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle"&gt;The captured file bytes&lt;/text&gt;
+&lt;/svg&gt;
+&lt;/div&gt;</code></pre>
+</details>
+<p>Two trials can share one stored copy of a file and still have
+separate records of who opened it. For a write, before and after hashes
+can identify the old and new versions.</p>
+<h2 id="5-how-do-you-inspect-a-trial">5. How do you inspect a
+trial?</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Question</th>
+<th>View</th>
+<th>What to look for</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Which files did this run touch?</td>
+<td><strong>File-access listing</strong></td>
+<td>Paths, modes, and hashes</td>
+</tr>
+<tr class="even">
+<td>What produced this result?</td>
+<td><strong>Dataflow graph</strong></td>
+<td>Follow the result to its writer, then follow the writer to its
+inputs</td>
+</tr>
+<tr class="odd">
+<td>What changed between runs?</td>
+<td><strong>Trial comparison</strong></td>
+<td>Compare hashes, then inspect the text diff if both versions are
+available</td>
+</tr>
+<tr class="even">
+<td>Which call produced this particular value?</td>
+<td><strong>Provenance query</strong></td>
+<td>Follow the evaluation to its activation and source location</td>
+</tr>
+</tbody>
+</table>
+<h3 id="prov-export">PROV export</h3>
+<p>The W3C PROV format expresses a file read or write as a relationship
+between the file and the activity.</p>
+<pre class="bash"><code>now export prov 1.1.1</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th>Relationship</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>used</code></td>
+<td>The activity read or consumed the file</td>
+</tr>
+<tr class="even">
+<td><code>wasGeneratedBy</code></td>
+<td>The activity produced the file</td>
+</tr>
+</tbody>
+</table>
+<h2 id="6-what-changes-when-python-launches-another-program">6. What
+changes when Python launches another program?</h2>
+<p>Python’s file-opening hooks capture accesses made through the hooked
+functions. For an external program, noWorkflow can infer exchanges from
+the launch arguments or observe them at the operating-system level.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Method</th>
+<th>What it observes</th>
+<th>Where visibility ends</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Python file hooks</strong></td>
+<td>File opens through Python’s wrapped functions</td>
+<td>Native code can bypass the hooks</td>
+</tr>
+<tr class="even">
+<td><strong>Launch arguments (argv)</strong></td>
+<td>Paths named on the command line and files newly created in the
+project directory</td>
+<td>Can miss existing files opened or changed internally</td>
+</tr>
+<tr class="odd">
+<td><strong>System-call tracing (strace, Linux)</strong></td>
+<td>File operations by the launched process and its children, within
+tracked directories</td>
+<td>A file first discovered after an overwrite may lack a saved original
+version</td>
+</tr>
+</tbody>
+</table>
+<h3 id="how-do-the-python-and-r-records-connect">How do the Python and R
+records connect?</h3>
+<p><strong>The file handed from Python to R connects the two
+records.</strong> noWorkflow shows the file entering the R process. An
+R-specific collector, <strong>rdtLite</strong>, can show which statement
+inside R read it.</p>
+<details class="figure-source" data-chat-figure="python-r-pipeline">
+  <summary>Python-to-R provenance <span>Figure source</span></summary>
+  <pre><code class="language-html">&lt;div id="noworkflow-python-r" role="img" aria-label="Python data preparation produces prepared.csv. R uses prepared.csv to fit a model and writes pred.csv."&gt;
+  &lt;style&gt;
+    #noworkflow-python-r { width: 100%; box-sizing: border-box; display: grid; justify-items: center; container-type: inline-size; color: var(--foreground, #ffff00); font-family: system-ui, sans-serif; text-align: center; }
+    #noworkflow-python-r .step, #noworkflow-python-r .file { box-sizing: border-box; display: grid; place-content: center; padding: 9px 12px; }
+    #noworkflow-python-r .step { width: 97%; min-height: 112px; border: 2px solid var(--series); border-radius: 19px; background: color-mix(in srgb, var(--series) 10%, transparent); gap: 4px; }
+    #noworkflow-python-r .title { font-size: clamp(17px, 3.55cqw, 26px); font-weight: 700; }
+    #noworkflow-python-r .detail { font-size: clamp(15px, 3.1cqw, 23px); }
+    #noworkflow-python-r .file { width: 45%; min-width: 148px; min-height: 55px; border: 2px solid #888; border-radius: 999px; background: color-mix(in srgb, #64748b 14%, transparent); font-size: clamp(17px, 3.55cqw, 26px); }
+    #noworkflow-python-r .line { width: 2px; height: 38px; background: #888; }
+  &lt;/style&gt;
+  &lt;div class="step" style="--series: #3b82f6"&gt;
+    &lt;div class="title"&gt;Python provenance — noWorkflow&lt;/div&gt;
+    &lt;div class="detail"&gt;Data preparation&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div class="line" aria-hidden="true"&gt;&lt;/div&gt;
+  &lt;div class="file"&gt;prepared.csv&lt;/div&gt;
+  &lt;div class="line" aria-hidden="true"&gt;&lt;/div&gt;
+  &lt;div class="step" style="--series: #10b759"&gt;
+    &lt;div class="title"&gt;R provenance — rdtLite&lt;/div&gt;
+    &lt;div class="detail"&gt;Model fitting and prediction&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div class="line" aria-hidden="true"&gt;&lt;/div&gt;
+  &lt;div class="file"&gt;pred.csv&lt;/div&gt;
+&lt;/div&gt;</code></pre>
+</details>
+<h3 id="what-the-case-study-actually-recorded">What the case study
+actually recorded</h3>
+<p>The baseline trial logged <strong>18 file accesses</strong>. These
+are access records, so opening one dataset repeatedly contributes
+several rows.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Stage</th>
+<th>Recorded activity</th>
+<th style="text-align: right;">Accesses</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Python preprocessing</td>
+<td>Opened the input dataset 7 times, attempted 3 system-file probes,
+and wrote the prepared dataset</td>
+<td style="text-align: right;">11</td>
+</tr>
+<tr class="even">
+<td>R prediction</td>
+<td>Read the model script and prepared dataset, then wrote
+predictions</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr class="odd">
+<td>Compilation</td>
+<td>Read the metrics source and wrote the executable</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr class="even">
+<td>Metrics calculation</td>
+<td>Read predictions and wrote the final report</td>
+<td style="text-align: right;">2</td>
+</tr>
+</tbody>
+</table>
+<p>The authors lowered the R classification threshold while keeping the
+Python driver unchanged. The prediction diff showed <strong>9 changed
+classifications out of 56,961</strong>. The new threshold caught
+<strong>2 additional frauds</strong> and raised <strong>7 additional
+false alarms</strong>.</p>
+<h2 id="7-what-does-capture-cost">7. What does capture cost?</h2>
+<p>The chart compares median <strong>script execution time</strong> with
+plain Python. The measurements exclude interpreter startup and final
+provenance writes.</p>
+<details class="figure-source" data-chat-figure="execution-overhead">
+  <summary>Median execution slowdown <span>Figure source</span></summary>
+  <pre><code class="language-html">&lt;div id="noworkflow-slowdown" role="img" aria-label="Median script execution slowdown. Plain Python 1×, unrestricted fine-grained capture 23.5×, coarse-grained capture at depth 2 3.3×."&gt;
+  &lt;style&gt;
+    #noworkflow-slowdown { box-sizing: border-box; width: 100%; padding: 4px 0; color: var(--foreground, #ffff00); font: 14px/1.4 system-ui, sans-serif; }
+    #noworkflow-slowdown .caption { color: var(--muted-foreground, #d4d45c); margin-bottom: 12px; }
+    #noworkflow-slowdown .entry + .entry { margin-top: 12px; }
+    #noworkflow-slowdown .label { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 7px; }
+    #noworkflow-slowdown .value { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+    #noworkflow-slowdown .track { height: 18px; border-radius: 7px; background: var(--muted, #171706); }
+    #noworkflow-slowdown .bar { height: 100%; width: var(--fraction); border-radius: 7px; background: #6487b2; }
+  &lt;/style&gt;
+  &lt;div class="caption"&gt;Median script execution slowdown relative to plain Python&lt;/div&gt;
+  &lt;div class="entry"&gt;
+    &lt;div class="label"&gt;&lt;span&gt;Plain Python&lt;/span&gt;&lt;span class="value"&gt;1×&lt;/span&gt;&lt;/div&gt;
+    &lt;div class="track"&gt;&lt;div class="bar" style="--fraction: 4.255319%"&gt;&lt;/div&gt;&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div class="entry"&gt;
+    &lt;div class="label"&gt;&lt;span&gt;Unrestricted fine-grained capture&lt;/span&gt;&lt;span class="value"&gt;23.5×&lt;/span&gt;&lt;/div&gt;
+    &lt;div class="track"&gt;&lt;div class="bar" style="--fraction: 100%"&gt;&lt;/div&gt;&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div class="entry"&gt;
+    &lt;div class="label"&gt;&lt;span&gt;Coarse-grained capture, depth 2&lt;/span&gt;&lt;span class="value"&gt;3.3×&lt;/span&gt;&lt;/div&gt;
+    &lt;div class="track"&gt;&lt;div class="bar" style="--fraction: 14.042553%"&gt;&lt;/div&gt;&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
+</details>
+<table>
+<thead>
+<tr class="header">
+<th>Cost</th>
+<th>What drives it</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Recording Python operations</strong></td>
+<td>How often instrumented code executes</td>
+<td>An explicit Python loop exposes many operations. A NumPy reduction
+does most of its work in compiled code.</td>
+</tr>
+<tr class="even">
+<td><strong>Hashing files</strong></td>
+<td>How many bytes must be processed for each fresh snapshot</td>
+<td>Twenty fresh whole-file hashes of a 10 GB file process 200 GB, even
+if the program only needs its header.</td>
+</tr>
+<tr class="odd">
+<td><strong>Keeping file versions</strong></td>
+<td>How many distinct versions are stored</td>
+<td>Identical contents can reuse a stored copy after hashing.</td>
+</tr>
+</tbody>
+</table>
+<p>In the separate external-program benchmark, launch-argument capture
+added <strong>0.2–0.3 seconds per trial</strong>. System-call tracing
+added <strong>about 0.4 seconds more</strong>. Those figures are for the
+complete launch-capture work in that particular pipeline.</p>
+<h2 id="8-how-does-it-compare-with-other-tools">8. How does it compare
+with other tools?</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Tool</th>
+<th>Principal job</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>MLflow</strong></td>
+<td>Log selected experiment parameters, metrics, and artifacts</td>
+</tr>
+<tr class="even">
+<td><strong>Nextflow</strong></td>
+<td>Define and orchestrate workflow steps</td>
+</tr>
+<tr class="odd">
+<td><strong>ReproZip</strong></td>
+<td>Package the computational environment and files for
+reproduction</td>
+</tr>
+<tr class="even">
+<td><strong>noWorkflow</strong></td>
+<td>Capture runtime dependencies and connect them to trial history</td>
+</tr>
+</tbody>
+</table>
+<p>noWorkflow links three jobs. Follow the dependency through
+<strong>collection</strong>, find the recorded version through
+<strong>management</strong>, and compare it with another trial through
+<strong>analysis</strong>.</p>
+<details class="figure-source" data-chat-figure="collection-management-analysis">
+  <summary>Collection, Management, and Analysis <span>Figure source</span></summary>
+  <pre><code class="language-html">&lt;div id="noworkflow-capabilities" role="img" aria-label="noWorkflow 2 connects collection, management, and analysis. Collection captures provenance. Management stores, versions, and restores it. Analysis queries and compares it."&gt;
+  &lt;style&gt;
+    #noworkflow-capabilities { width: 100%; box-sizing: border-box; position: relative; container-type: inline-size; color: var(--foreground, #ffff00); font-family: system-ui, sans-serif; }
+    #noworkflow-capabilities .layout { position: relative; display: grid; grid-template: 112px 204px 116px / repeat(24, minmax(0, 1fr)); }
+    #noworkflow-capabilities .edges { width: 100%; height: 100%; position: absolute; inset: 0; pointer-events: none; }
+    #noworkflow-capabilities .node { z-index: 1; box-sizing: border-box; display: grid; place-content: center; gap: 5px; padding: 8px; text-align: center; border: 2px solid var(--series); border-radius: 16px; background: color-mix(in srgb, var(--series) 12%, transparent); }
+    #noworkflow-capabilities .name { font-size: clamp(15px, 3.6cqw, 27px); font-weight: 700; }
+    #noworkflow-capabilities .action { font-size: clamp(13px, 2.85cqw, 21px); }
+    #noworkflow-capabilities .collection { grid-area: 1 / 8 / 2 / 18; --series: #3b82f6; }
+    #noworkflow-capabilities .management { grid-area: 3 / 1 / 4 / 11; --series: #10b759; }
+    #noworkflow-capabilities .analysis { grid-area: 3 / 15 / 4 / 25; --series: #a855f7; }
+    #noworkflow-capabilities .system { grid-area: 2 / 8 / 3 / 18; place-self: center; text-align: center; }
+  &lt;/style&gt;
+  &lt;div class="layout"&gt;
+    &lt;svg class="edges" viewBox="0 0 1000 432" preserveAspectRatio="none" aria-hidden="true"&gt;
+      &lt;path d="M478 112 L208 316 M522 112 L792 316 M417 374 H583" fill="none" stroke="#888" stroke-width="2.5" vector-effect="non-scaling-stroke"/&gt;
+    &lt;/svg&gt;
+    &lt;div class="node collection"&gt;&lt;span class="name"&gt;Collection&lt;/span&gt;&lt;span class="action"&gt;Capture provenance&lt;/span&gt;&lt;/div&gt;
+    &lt;strong class="name system"&gt;noWorkflow 2&lt;/strong&gt;
+    &lt;div class="node management"&gt;&lt;span class="name"&gt;Management&lt;/span&gt;&lt;span class="action"&gt;Store, version, restore&lt;/span&gt;&lt;/div&gt;
+    &lt;div class="node analysis"&gt;&lt;span class="name"&gt;Analysis&lt;/span&gt;&lt;span class="action"&gt;Query and compare&lt;/span&gt;&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
+</details>
+<h2 id="9-where-does-the-record-stop">9. Where does the record
+stop?</h2>
+<p>Restoring captured project files can put the code and inputs back at
+a recorded version. Reproducing the result also depends on the original
+environment, including any external libraries the trial used.</p>
+<p><a href="https://doi.org/10.1016/j.is.2026.102830">João Felipe
+Pimentel et al., <em>The conception and evolution of noWorkflow</em>,
+Information Systems 145, 102830.</a></p>
+  </article>
+</body>
+</html>
