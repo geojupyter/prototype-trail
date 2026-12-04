@@ -316,10 +316,7 @@ class Rule(str):
             if not alone:
                 line = f'./{line}'
             return line
-        home = (
-            Path.home()
-            .resolve()
-        )
+        home = Path.home()
         if base.is_relative_to(home):
             line = '/'.join(['~', *base.relative_to(home).parts, *rest])
         else:
