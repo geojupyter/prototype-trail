@@ -98,12 +98,10 @@ class Event:
         *,
         replay: bool = False,
     ) -> Entry | None:
-        """
-        Apply the event to the Trail and return the entry it is about, an asset or a Dir. With
-        `replay`, the event comes from the log and its entry is already resolved. Each subclass
-        implements it.
-        """
-        raise NotImplementedError
+        """Append the event unless replaying and return its asset or directory."""
+        if not replay:
+            trail.events.append(self)
+        return self.entry
 
     def __init_subclass__(cls, **kwargs) -> None:
         # slots=True replaces the class captured by zero-argument super()
@@ -136,22 +134,24 @@ class Event:
         Rebuild an event from one record of the log. The entry it names is `resolved_entry` if
         given, otherwise the asset or the Dir with the record's entry id.
         """
-        name = record.pop("cls")
-        event_cls = cls.classes.get(name)
+        name = record["cls"]
+        if name != cls.__name__:
+            event_cls = cls.classes.get(name)
+            if event_cls is None:
+                raise ValueError(f"Unknown event class: {name!r}")
+            out = event_cls.from_record(trail=trail, resolved_entry=resolved_entry, **record)
+            return out
 
-        if name == cls.__name__:
-            event_cls = cls
-        if event_cls is None:
-            raise ValueError(f"Unknown event class: {name!r}")
+        record.pop("cls")
         identifier = record.pop("entry")
         record.pop('entry_type', None)
         record["timestamp"] = datetime.fromisoformat(record["timestamp"])
         deferred = {
             field.name: record.pop(field.name)
-            for field in fields(event_cls)
+            for field in fields(cls)
             if not field.init and field.name in record
         }
-        event = event_cls(**record)
+        event = cls(**record)
         for name, value in deferred.items():
             setattr(event, name, value)
 

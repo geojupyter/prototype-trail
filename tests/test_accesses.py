@@ -29,8 +29,9 @@ from trail import Trail, fmt
 from trail.asset import DirAsset
 from trail.cli.console import Console
 from trail.event import OPS, DirectoryAccessEvent, Event, RemoveAssetEvent, WatchdogEvent
-from trail.playground import GDB, Playground, Store, ZarrV3
-from trail.session import WatchdogSession
+from trail.watchdog import WatchdogSession
+
+from .playground import GDB, Playground, Store, ZarrV3
 
 # no watchdog backend other than inotify reports a file being opened
 needs_opens = pytest.mark.skipif(sys.platform != 'linux', reason='only inotify reports opens')
@@ -652,6 +653,8 @@ class TestLifecycle:
                     assert trail.assets[renamed] is asset
                 restored = Trail(playground.path)
                 assert restored.assets[renamed].id == asset.id
+                # reopening on a running loop starts a session; stop it before the playground goes
+                await restored.watchdog.session.stop()
 
             asyncio.run(run())
 
@@ -699,6 +702,8 @@ class TestLifecycle:
                     assert asset.inode == (moved.stat().st_dev, moved.stat().st_ino)
                 restored = Trail(playground.path)
                 assert restored.assets[moved].id == asset.id
+                # reopening on a running loop starts a session; stop it before the playground goes
+                await restored.watchdog.session.stop()
 
             asyncio.run(run())
 
