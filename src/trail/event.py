@@ -808,6 +808,7 @@ class Events(Collection[str, Event]):
             st_size: 17 B
             st_mtime: 2026-10-06 19:48:26
     """
+    _parent: Trail
 
     def __init__(self, parent: Trail | None = None) -> None:
         super().__init__(parent)
@@ -893,6 +894,30 @@ class Events(Collection[str, Event]):
         self.ids.remove(key)
         self.positions.pop(key, None)
         self.jsonl.write()
+
+    def moved_from(self, path: Path) -> Asset | None:
+        """
+        Return the tracked asset most recently moved away from a path, or None. Moves are read
+        from the log, newest first. The asset's path already follows any later moves.
+        """
+        assets = self._parent.assets
+        src_path = str(path)
+        for identifier in reversed(self.ids):
+            event = self.data[identifier]
+            if (
+                not isinstance(event, WatchdogEvent)
+                or event.event_type != "moved"
+                or event.src_path != src_path
+            ):
+                continue
+            asset = event.entry
+            if (
+                isinstance(asset, Asset)
+                and assets.id2entry.get(asset.id) is asset
+            ):
+                return asset
+            return None
+        return None
 
     def finalize(
         self,

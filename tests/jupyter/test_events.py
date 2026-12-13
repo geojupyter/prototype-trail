@@ -12,7 +12,7 @@ from trail.event import Event
 from trail.jupyter.event import JupyterEvent
 from trail.jupyter.server import Server
 
-from .conftest import MAP_SCHEMA, map_message
+from .conftest import MAP_SCHEMA, map_message, receive
 
 
 def test_null_entry_and_unknown_schema_survive_replay(
@@ -23,7 +23,7 @@ def test_null_entry_and_unknown_schema_survive_replay(
     path.write_text('{}', encoding='utf-8')
     data = json.loads(map_message(path=path.name))
     data['schema_id'] = 'https://schema.jupytergis.org/events/future/v7'
-    message = trail.jupyter.session.consumer.text_to_message(server, json.dumps(data))
+    message = receive(server, json.dumps(data))
     event = trail.events[message.event.id]
     assert type(event) is JupyterEvent
     assert event.schema == data['schema_id']
@@ -63,7 +63,7 @@ def test_jupyter_record_rebuilds_the_asset_after_log_clear(
 ) -> None:
     asset = trail.assets[trail.dir.parent / 'map.jGIS']
     trail.events.clear()
-    message = trail.jupyter.session.consumer.text_to_message(server, map_message())
+    message = receive(server, map_message())
     reopened = Trail(trail.dir)
     event = reopened.events[message.event.id]
     assert event.entry.id == asset.id
@@ -101,7 +101,7 @@ def test_query_preserves_payload_paths_and_resolves_entry_paths(
         trail: Trail,
         server: Server,
 ) -> None:
-    message = trail.jupyter.session.consumer.text_to_message(server, map_message())
+    message = receive(server, map_message())
     query = Query(trail.events, trail.dir.parent)
     assert query('data.object.document_path=map.jGIS').ids == [message.event.id]
     assert query('cls=JupyterEvent entry.path=map.jGIS').ids == [message.event.id]

@@ -6,7 +6,7 @@ import ssl
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from enum import StrEnum
+from functools import cached_property
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit, urlunsplit
@@ -17,6 +17,7 @@ from tornado.httpclient import HTTPClientError, HTTPRequest
 from tornado.websocket import websocket_connect
 
 from trail import fmt
+from trail.jupyter.message import Message, Messages, SkipReason
 
 if TYPE_CHECKING:
     from tornado.websocket import WebSocketClientConnection
@@ -228,29 +229,6 @@ class JSONs(Mapping[Path, JSON]):
         return out
 
 
-class Reason(StrEnum):
-    """Why a feed message was skipped."""
-
-    # message text is not a JSON object with a schema id
-    INVALID_MESSAGE = 'invalid message'
-    # payload lacks a field or has a field of the wrong type
-    INVALID_PAYLOAD = 'invalid payload'
-    # map has not been saved to a file
-    UNSAVED = 'unsaved'
-    # path escapes the server root
-    OUTSIDE_ROOT = 'outside root'
-    # file is not in a folder the project tracks
-    OUTSIDE_PROJECT = 'outside project'
-    # file is offtrailed, ignored, Trail metadata or no longer tracked
-    OFFTRAILED = 'offtrailed'
-    # file does not exist
-    FILE_MISSING = 'file missing'
-    # message repeats a delivery that was already recorded
-    DUPLICATE_DELIVERY = 'duplicate delivery'
-    # consumer raised an error while handling the message
-    CONSUMER_ERROR = 'consumer error'
-
-
 @dataclass(slots=True)
 class Counts:
     """Message counts of one server's feed."""
@@ -260,7 +238,7 @@ class Counts:
     # messages recorded as events
     recorded: int = 0
     # skipped messages, by reason
-    skipped: Counter[Reason] = field(default_factory=Counter)
+    skipped: Counter[SkipReason] = field(default_factory=Counter)
     # messages with schemas Trail does not handle, by schema id
     other: Counter[str] = field(default_factory=Counter)
 
@@ -291,6 +269,12 @@ class Server:
     backoff: float = 0.5
     # longest wait between reconnects, in seconds
     ceiling: float = 30.0
+
+    @cached_property
+    def messages(self) -> Messages:
+        """The latest messages from the server's feed."""
+        out = Messages(self)
+        return out
 
     @property
     def is_running(self) -> bool:
@@ -378,7 +362,7 @@ class Server:
         self.fail(state, reason)
 
     async def subscribe(self) -> None:
-        """Forward feed messages to the consumer and retry when the connection drops."""
+        """Record feed messages as events and retry when the connection drops."""
         session = self.servers.session
         delay = self.backoff
         while (
@@ -408,9 +392,11 @@ class Server:
                     if text is None:
                         break
                     try:
-                        session.consumer.text_to_message(self, text)
+                        message = Message.from_text(self, text)
+                        if message is not None:
+                            message.record()
                     except Exception as error:  # noqa: BLE001
-                        self.counts.skipped[Reason.CONSUMER_ERROR] += 1
+                        self.counts.skipped[SkipReason.RECORD_ERROR] += 1
                         # exception text can contain payloads or credentials from a callback.
                         session._parent.notice(f'jupyter: #{self.number} {type(error).__name__}')
             except asyncio.CancelledError:

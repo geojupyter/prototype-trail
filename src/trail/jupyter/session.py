@@ -5,7 +5,6 @@ import os
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from trail.jupyter.consumer import Consumer, Messages
 from trail.jupyter.server import Servers
 from trail.session import Session
 
@@ -27,18 +26,6 @@ class JupyterSession(Session):
     def servers(self) -> Servers:
         """The Jupyter servers of the run."""
         out = Servers(self)
-        return out
-
-    @cached_property
-    def consumer(self) -> Consumer:
-        """Turns the messages of the feeds into events."""
-        out = Consumer(self)
-        return out
-
-    @cached_property
-    def messages(self) -> Messages:
-        """The latest messages received."""
-        out = Messages(self)
         return out
 
     @property

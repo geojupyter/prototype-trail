@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from trail import Trail
+from trail.jupyter.message import Message
 from trail.jupyter.server import JSON, Secret, Server
 from trail.watchdog import WatchdogSession
 
@@ -27,6 +28,17 @@ def map_message(
     )
     out = json.dumps(payload)
     return out
+
+
+def receive(
+        server: Server,
+        text: str,
+        at: float | None = None,
+) -> Message | None:
+    message = Message.from_text(server, text, at=at)
+    if message is not None:
+        message.record()
+    return message
 
 
 @pytest.fixture

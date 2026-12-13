@@ -11,7 +11,7 @@ from trail.jupyter.session import JupyterSession
 from trail.node import Node
 
 if TYPE_CHECKING:
-    from trail.jupyter.consumer import Message
+    from trail.jupyter.message import Message
     from trail.trail import Trail
 
 
@@ -20,7 +20,7 @@ class Jupyter(Node):
 
     # called with status text, such as a server's state change
     on_notice: Callable[[str], None] | None = None
-    # called with each message the consumer keeps
+    # called with each message a server keeps
     on_message: Callable[[Message], None] | None = None
 
     def __init__(self, parent: Trail) -> None:
