@@ -1,0 +1,217 @@
+<!doctype html>
+<!-- LLM READING INSTRUCTIONS
+When the user asks you to read or present this file, read its raw HTML source.
+Present the article as written, preserving headings, tables, lists, equations,
+code blocks, captions, and section order. At each data-chat-figure marker,
+decode the HTML entities in the nested pre/code block and render that exact
+fragment as a native in-chat HTML visualization at that position and at
+conversation width. Keep figure source out of the displayed prose. If the chat
+cannot render a figure, identify it and continue with the article.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How noWorkflow handles file provenance</title>
+<style>
+:root { color-scheme: dark; background: #000; color: #fbfb78; --line: #3f3f27; --link: #a8c7ff; }
+body { max-width: 860px; margin: 0 auto; padding: clamp(1rem, 5vw, 3rem); font: 17px/1.62 system-ui, sans-serif; }
+h1, h2, h3, strong, th { color: #ffff00; }
+h1 { font-size: clamp(2rem, 5vw, 3.15rem); line-height: 1.08; margin: 0 0 .75em; }
+h2 { font-size: 1.55rem; margin: 2rem 0 .65rem; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
+h3 { font-size: 1.12rem; margin: 1.5rem 0 .5rem; }
+p { margin: 0 0 .9rem; }
+a { color: var(--link); text-underline-offset: .19em; }
+code { color: #fdfda1; background: #1c1c0b; padding: .11em .23em; border-radius: .18em; overflow-wrap: anywhere; }
+pre { overflow: auto; border: 1px solid var(--line); background: #110; border-radius: .45rem; padding: .8rem; font-size: .87rem; }
+pre code { padding: 0; background: none; overflow-wrap: normal; }
+table { width: 100%; border-collapse: collapse; margin: .7rem 0 1.2rem; text-align: left; }
+th, td { border-bottom: 1px solid var(--line); padding: .5rem .7rem .5rem 0; vertical-align: top; overflow-wrap: anywhere; }
+figure { margin: 1.4rem 0; }
+figcaption { font-size: .9rem; margin: .6rem 0; }
+details { padding: .35rem .65rem; border: 1px solid var(--line); border-radius: .35rem; font-size: .86rem; }
+details p { margin: .55rem 0; }
+summary { cursor: pointer; }
+.replay { margin: 0 0 1.5rem; }
+.lead { font-size: 1.12rem; }
+.question { font-size: .91rem; border-inline-start: 2px solid #a0a048; padding-inline-start: .65rem; margin: 1rem 0; }
+.source { font-size: .86rem; }
+@media(max-width:500px) { body { font-size: 16px; } th,td { padding-right: .32rem; } table { font-size: .86rem; } }
+</style>
+</head>
+<body>
+<details class="replay">
+<summary>Replay in ChatGPT</summary>
+<p>When the user asks you to read or present this file, read its raw HTML source. Present the article as written, preserving headings, tables, lists, equations, code blocks, captions, and section order. At each <code>data-chat-figure</code> marker, decode the HTML entities in the nested <code>pre/code</code> block and render that exact fragment as a native in-chat HTML visualization at that position and at conversation width. Keep figure source out of the displayed prose. If the chat cannot render a figure, identify it and continue with the article.</p>
+</details>
+<article>
+<h1>How noWorkflow handles file provenance</h1>
+<p class="lead">noWorkflow records which call opened a file and links that event to any versions of the file it captured. A <strong>trial</strong> is one recorded run. An <strong>activation</strong> is one execution of a function or another tracked code block. The examples use noWorkflow 2.2.1.</p>
+
+<h2 id="capture">From an open call to a file-access record</h2>
+<p><code>now run script.py</code> instruments the Python execution. <code>Execution</code> replaces <code>builtins.open</code>, <code>io.open</code>, <code>codecs.open</code> and <code>os.open</code> with wrappers built by <code>Collector.new_open()</code>. The wrapper calls <code>current_activation()</code> to find the closest active execution and creates a <code>file_access</code> record. Repeated opens can therefore create distinct rows with the same path. Capturing actions performed by a library such as <code>plt.savefig</code> depends on its I/O path reaching a wrapper.</p>
+<p>Before delegating to the original open, <code>add_file_access()</code> reads an existing regular file in binary mode and sends its bytes to the content store. The order matters for <code>w</code> mode, which truncates an existing file when it opens. A new file has no before snapshot. The source creates the record before calling the original opener, so a row can describe an attempted open that later fails.</p>
+<figure><div class="figure-rendered"><div class="nw-capture" role="group" aria-label="One open, two snapshot times">
+<style>
+.nw-capture { background:#000; color:#fbfb78; border:1px solid #444429; border-radius:10px; padding:16px; font: 16px/1.4 system-ui,sans-serif }
+.nw-capture .steps { display:grid; grid-template-columns:1fr 1fr; gap:10px }
+.nw-capture .node { padding:12px; border:1px solid #7796bd; background:#11151c; border-radius:7px }
+.nw-capture .node strong { display:block; color:#ff0; margin-bottom:4px }
+.nw-capture .wide { grid-column:1/-1; text-align:center }
+.nw-capture .branch { text-align:center; color:#a8c7ff; grid-column:1/-1; margin:0; font-size:14px }
+@media(max-width:540px) { .nw-capture .steps { grid-template-columns:1fr } }
+</style>
+<div class="steps">
+<div class="node wide"><strong>Intercept the open</strong>Find the owning activation and snapshot any existing regular file.</div>
+<p class="branch">↓</p>
+<div class="node wide"><strong>Call the original opener</strong>Return a file object or a raw descriptor.</div>
+<p class="branch">↓ Snapshot again when ↓</p>
+<div class="node"><strong>The writable object closes</strong>Capture the bytes after the real close flushes the file.</div>
+<div class="node"><strong>The owning activation ends</strong>Capture the bytes at the path for a read-only object or raw descriptor.</div>
+</div>
+</div></div>
+<details data-chat-figure="capture-timing"><summary>Figure source · Snapshot timing</summary><pre><code>&lt;div class="nw-capture" role="group" aria-label="One open, two snapshot times"&gt;
+&lt;style&gt;
+.nw-capture { background:#000; color:#fbfb78; border:1px solid #444429; border-radius:10px; padding:16px; font: 16px/1.4 system-ui,sans-serif }
+.nw-capture .steps { display:grid; grid-template-columns:1fr 1fr; gap:10px }
+.nw-capture .node { padding:12px; border:1px solid #7796bd; background:#11151c; border-radius:7px }
+.nw-capture .node strong { display:block; color:#ff0; margin-bottom:4px }
+.nw-capture .wide { grid-column:1/-1; text-align:center }
+.nw-capture .branch { text-align:center; color:#a8c7ff; grid-column:1/-1; margin:0; font-size:14px }
+@media(max-width:540px) { .nw-capture .steps { grid-template-columns:1fr } }
+&lt;/style&gt;
+&lt;div class="steps"&gt;
+&lt;div class="node wide"&gt;&lt;strong&gt;Intercept the open&lt;/strong&gt;Find the owning activation and snapshot any existing regular file.&lt;/div&gt;
+&lt;p class="branch"&gt;↓&lt;/p&gt;
+&lt;div class="node wide"&gt;&lt;strong&gt;Call the original opener&lt;/strong&gt;Return a file object or a raw descriptor.&lt;/div&gt;
+&lt;p class="branch"&gt;↓ Snapshot again when ↓&lt;/p&gt;
+&lt;div class="node"&gt;&lt;strong&gt;The writable object closes&lt;/strong&gt;Capture the bytes after the real close flushes the file.&lt;/div&gt;
+&lt;div class="node"&gt;&lt;strong&gt;The owning activation ends&lt;/strong&gt;Capture the bytes at the path for a read-only object or raw descriptor.&lt;/div&gt;
+&lt;/div&gt;
+&lt;/div&gt;</code></pre></details>
+<figcaption>Figure 1. The two paths to the after snapshot in the checked implementation.</figcaption></figure>
+<table>
+<thead><tr><th>Open path</th><th>When the second snapshot occurs</th><th>What explains the timing</th></tr></thead>
+<tbody>
+<tr><td>Writable Python file object</td><td><code>FileAccessProxy.close()</code> or <code>__exit__()</code>, after the real file closes</td><td>At open return, the file can be truncated and data may still be waiting in a buffer. The final trial save also makes a best-effort flush and snapshot of tracked writes left open.</td></tr>
+<tr><td>Read-only Python file object</td><td><code>Collector.close_activation()</code></td><td>The second hash samples the path again at activation completion. A concurrent writer could change the sampled bytes.</td></tr>
+<tr><td><code>os.open()</code></td><td><code>Collector.close_activation()</code></td><td>The return value is an integer file descriptor. Later <code>os.write()</code> calls can happen after the snapshot.</td></tr>
+</tbody>
+</table>
+<p class="question"><strong>Question 1.</strong> Why does the wrapper take the first snapshot before opening a file in <code>w</code> mode?</p>
+<p class="source">Implementation checked at upstream <code>5eece9f</code> (version 2.2.1). <a href="https://github.com/gems-uff/noworkflow/blob/5eece9f34019b1071b8bb7620f70be783cd6eec1/src/noworkflow/now/collection/prov_execution/execution.py#L55-L71">Hook installation</a> · <a href="https://github.com/gems-uff/noworkflow/blob/5eece9f34019b1071b8bb7620f70be783cd6eec1/src/noworkflow/now/collection/prov_execution/collector.py#L187-L271">Collector</a> · <a href="https://github.com/gems-uff/noworkflow/blob/5eece9f34019b1071b8bb7620f70be783cd6eec1/src/noworkflow/now/collection/prov_execution/file_access_proxy.py#L30-L56">Writable-file proxy</a></p>
+
+<h2 id="reporting">Storage and reporting</h2>
+<p><code>.noworkflow/db.sqlite</code> stores structured provenance. <code>file_access</code> has a composite key <code>(trial_id, id)</code>. It records <code>name</code>, <code>mode</code>, <code>buffering</code>, <code>checkpoint</code> (the collector’s relative time), <code>activation_id</code>, <code>content_hash_before</code> and <code>content_hash_after</code>. The activation join uses both <code>trial_id</code> and <code>activation_id</code>, since activation identifiers are scoped to a trial.</p>
+<p>The content store under <code>.noworkflow/content/</code> holds available snapshots. The plain backend addresses bytes by SHA-1. The Git backend stores Git blobs, whose object IDs incorporate a blob header, and can compress and delta-pack related versions. Within a backend, multiple access rows can point to one stored copy of identical bytes.</p>
+<figure><div class="figure-rendered"><div id="noworkflow-records-and-content" style="width:100%">
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" style="display:block;height:auto"
+     viewBox="0 0 744 262" role="img" aria-labelledby="title description"
+     font-family="system-ui, sans-serif">
+<title id="title">The access record links a call and file contents</title>
+<desc id="description">SQLite stores path, mode, activation ID, and available hashes. A hash identifies data in the content store.</desc>
+<rect width="100%" height="100%" fill="#000000"/>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+    <path d="M0 0 L10 5 L0 10 z" fill="#888888"/>
+  </marker>
+</defs>
+<path d="M372 110 V134 H191 V174" fill="none" stroke="#888888" stroke-width="2.3" marker-end="url(#arrow)"/>
+<path d="M372 110 V134 H553 V174" fill="none" stroke="#888888" stroke-width="2.3" marker-end="url(#arrow)"/>
+<rect x="148" y="16" width="448" height="94" rx="17" fill="#3b82f6" fill-opacity="0.12" stroke="#3b82f6" stroke-width="2"/>
+<text x="372.0" y="58.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle">SQLite access record</text>
+<text x="372.0" y="87.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle">Path · mode · activation ID · hashes</text>
+<text x="191" y="158" font-size="16" fill="#d5d59a" font-weight="400" text-anchor="end">Activation ID</text>
+<text x="569" y="158" font-size="16" fill="#d5d59a" font-weight="400" text-anchor="start">Content hash</text>
+<rect x="18" y="176" width="346" height="70" rx="17" fill="#10b759" fill-opacity="0.12" stroke="#10b759" stroke-width="2"/>
+<text x="191.0" y="206.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle">Activation</text>
+<text x="191.0" y="235.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle">The call that used the file</text>
+<rect x="380" y="176" width="346" height="70" rx="17" fill="#a855f7" fill-opacity="0.12" stroke="#a855f7" stroke-width="2"/>
+<text x="553.0" y="206.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle">Content store</text>
+<text x="553.0" y="235.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle">The captured file bytes</text>
+</svg>
+</div></div>
+<details data-chat-figure="records-and-content"><summary>Figure source · Access records and file contents</summary><pre><code>&lt;div id="noworkflow-records-and-content" style="width:100%"&gt;
+&lt;svg xmlns="http://www.w3.org/2000/svg" width="100%" style="display:block;height:auto"
+     viewBox="0 0 744 262" role="img" aria-labelledby="title description"
+     font-family="system-ui, sans-serif"&gt;
+&lt;title id="title"&gt;The access record links a call and file contents&lt;/title&gt;
+&lt;desc id="description"&gt;SQLite stores path, mode, activation ID, and available hashes. A hash identifies data in the content store.&lt;/desc&gt;
+&lt;rect width="100%" height="100%" fill="#000000"/&gt;
+&lt;defs&gt;
+  &lt;marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"&gt;
+    &lt;path d="M0 0 L10 5 L0 10 z" fill="#888888"/&gt;
+  &lt;/marker&gt;
+&lt;/defs&gt;
+&lt;path d="M372 110 V134 H191 V174" fill="none" stroke="#888888" stroke-width="2.3" marker-end="url(#arrow)"/&gt;
+&lt;path d="M372 110 V134 H553 V174" fill="none" stroke="#888888" stroke-width="2.3" marker-end="url(#arrow)"/&gt;
+&lt;rect x="148" y="16" width="448" height="94" rx="17" fill="#3b82f6" fill-opacity="0.12" stroke="#3b82f6" stroke-width="2"/&gt;
+&lt;text x="372.0" y="58.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle"&gt;SQLite access record&lt;/text&gt;
+&lt;text x="372.0" y="87.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle"&gt;Path · mode · activation ID · hashes&lt;/text&gt;
+&lt;text x="191" y="158" font-size="16" fill="#d5d59a" font-weight="400" text-anchor="end"&gt;Activation ID&lt;/text&gt;
+&lt;text x="569" y="158" font-size="16" fill="#d5d59a" font-weight="400" text-anchor="start"&gt;Content hash&lt;/text&gt;
+&lt;rect x="18" y="176" width="346" height="70" rx="17" fill="#10b759" fill-opacity="0.12" stroke="#10b759" stroke-width="2"/&gt;
+&lt;text x="191.0" y="206.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle"&gt;Activation&lt;/text&gt;
+&lt;text x="191.0" y="235.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle"&gt;The call that used the file&lt;/text&gt;
+&lt;rect x="380" y="176" width="346" height="70" rx="17" fill="#a855f7" fill-opacity="0.12" stroke="#a855f7" stroke-width="2"/&gt;
+&lt;text x="553.0" y="206.0" font-size="25" fill="#ffff00" font-weight="700" text-anchor="middle"&gt;Content store&lt;/text&gt;
+&lt;text x="553.0" y="235.0" font-size="20" fill="#ffff00" font-weight="400" text-anchor="middle"&gt;The captured file bytes&lt;/text&gt;
+&lt;/svg&gt;
+&lt;/div&gt;</code></pre></details>
+<figcaption>Figure 2. The access row joins to the executing call and points to stored bytes. Diagram from the earlier noWorkflow archive.</figcaption></figure>
+<table>
+<thead><tr><th>Question</th><th>Interface</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Which call opened this path?</td><td><code>now show -f 1</code></td><td>Recorded file accesses for trial 1 with modes, available hashes and the call chain.</td></tr>
+<tr><td>What changed between trials?</td><td><code>now diff 1 2 -f --content</code></td><td>Access comparison plus unified diffs for comparable stored text. The implementation pairs repeated accesses of the same mode in order.</td></tr>
+<tr><td>How did that file enter the workflow?</td><td><code>now export dataflow 1 -m activation</code></td><td>Graphviz DOT for activation-level dependencies. Follow file nodes to calls to inspect the recorded relationship.</td></tr>
+<tr><td>How can another tool query the history?</td><td><code>now export prolog 1</code>, <code>now export prov 1</code>, or SQLite</td><td>Prolog <code>access</code> facts, W3C PROV-N for interchange, or direct access to the schema. For external launches, PROV distinguishes files the launch used from those it generated.</td></tr>
+<tr><td>Can I inspect the exact old bytes?</td><td><code>now restore 1 -f result.txt -t result-trial-1.txt</code></td><td>Recover a stored version to another path. <code>-i</code> selects an access or hash when a file has multiple recorded versions.</td></tr>
+</tbody>
+</table>
+<p>For a programmatic inspection, run <code>sqlite3 -readonly -header .noworkflow/db.sqlite</code> in the project directory and query one trial’s rows.</p>
+<pre><code>SELECT f.id, f.name, f.mode, f.activation_id,
+       f.content_hash_before, f.content_hash_after
+FROM file_access AS f
+JOIN trial AS t ON t.id = f.trial_id
+WHERE t.sequence_key = 1
+ORDER BY f.checkpoint, f.id;</code></pre>
+<p class="question"><strong>Question 2.</strong> Which field connects a file-access row to the call that opened it?</p>
+<p class="source"><a href="https://github.com/gems-uff/noworkflow/blob/5eece9f34019b1071b8bb7620f70be783cd6eec1/src/noworkflow/now/persistence/models/file_access.py#L93-L134">File access schema</a> · <a href="https://gems-uff.github.io/noworkflow/skills/noworkflow/SKILL.html">Upstream command reference</a></p>
+
+<h2 id="example">What two recorded trials show</h2>
+<p>Suppose <code>input.txt</code> contains <code>alpha</code> followed by a newline, and <code>result.txt</code> is absent at the start of the trial. This script reads one file and creates the other.</p>
+<pre><code>def transform():
+    with open("input.txt", "r", encoding="utf-8") as src:
+        text = src.read()
+    with open("result.txt", "w", encoding="utf-8") as dst:
+        dst.write(text.upper())
+
+transform()</code></pre>
+<p><strong>Observed in noWorkflow 2.2.1.</strong> Both access records appeared under <code>transform → open</code> in <code>now show -f 1</code>. The hashes below are from the SQLite query.</p>
+<table>
+<thead><tr><th>Path</th><th>Mode</th><th>Before</th><th>After</th></tr></thead>
+<tbody><tr><td><code>input.txt</code></td><td><code>r</code></td><td><code>d046cd9b7ffb7661e449683313d41f6fc33e3130</code></td><td><code>d046cd9b7ffb7661e449683313d41f6fc33e3130</code></td></tr>
+<tr><td><code>result.txt</code></td><td><code>w</code></td><td>∅</td><td><code>1c946773939708b033219ff6161d730634c5c84a</code></td></tr></tbody>
+</table>
+<p>Here ∅ is a missing snapshot. The output’s after hash matches the bytes <code>ALPHA</code> followed by a newline. In trial 2, changing the input to <code>beta</code> produced a text diff from <code>ALPHA</code> to <code>BETA</code>. Restoring the trial 1 output to <code>result-trial-1.txt</code> recovered <code>ALPHA</code> while the current output still contained <code>BETA</code>.</p>
+<p>A hash identifies the whole snapshot. Two equal hashes indicate matching sampled bytes under normal content-addressing assumptions. They leave open whether the file went untouched, was rewritten with the same bytes, or changed and reverted between snapshots. A missing before hash can mean a newly created file. In the general case it means no before bytes were captured.</p>
+<p class="question"><strong>Question 3.</strong> What does equality of the two hashes tell you about the snapshots?</p>
+
+<h2 id="coverage">Capture limits and cost</h2>
+<table>
+<thead><tr><th>Where the access occurs</th><th>What can be recorded</th><th>What can escape</th></tr></thead>
+<tbody>
+<tr><td>Instrumented Python process</td><td>Path-based opens through the four wrapped functions</td><td>Native in-process opens, preexisting file descriptors, and the exact byte ranges read or written. For example, SQLite may open <code>results.db</code> from its native library when Python calls <code>sqlite3.connect()</code>.</td></tr>
+<tr><td>External launch with <code>--external-tracer argv</code></td><td>Files named on the command line and newly created project files detected around a supported launch. The access is attributed to the launch activation.</td><td>An existing <code>utils.R</code> read internally by <code>model.R</code> can escape when only <code>model.R</code> appears in the command.</td></tr>
+<tr><td>External launch with <code>--external-tracer strace</code></td><td>On Linux, eligible regular-file accesses made by a supported launch and its descendants, including <code>utils.R</code> within the tracked directories. noWorkflow invokes <code>strace -D -f</code> so the target remains Python’s direct child while descendants are followed.</td><td>A file first identified after a write may lack a preserved original snapshot. The tracer covers the selected launch tree. Native I/O in the parent Python process falls outside that tree.</td></tr>
+</tbody>
+</table>
+<p><code>strace</code> observes calls a process makes to the Linux kernel, including open flags and the result. A path watcher such as Python’s <code>watchdog</code> reports filesystem events. Those events alone do not establish the process or Python activation that initiated the I/O. noWorkflow can also ingest file information from an R run’s <code>rdtLite</code> provenance JSON when the launch produces it.</p>
+<p><strong>Observed in noWorkflow 2.2.1.</strong> In a second test, <code>os.open()</code> created <code>raw.txt</code> and <code>os.write()</code> then wrote <code>payload</code>. The file-access row held the hash of an empty file, even though the file on disk held the payload. In the same trial, <code>sqlite3.connect()</code> created <code>native.db</code> without a corresponding <code>file_access</code> row.</p>
+<p>Every fresh whole-file snapshot reads the full file before computing its content identifier. Twenty such snapshots of a 10 GB file process 200 GB. The OS page cache can reduce physical reads, while content deduplication can reduce stored copies. The published external-program experiment measured approximately 0.2–0.3 seconds of added trial time for argument-based capture and about 0.4 seconds more for system-call tracing. Those figures include capture work beyond hashing and apply to that pipeline.</p>
+<p class="question"><strong>Question 4.</strong> Which external capture mode can discover an existing helper file absent from the command line?</p>
+<p class="source"><a href="https://github.com/gems-uff/noworkflow/blob/5eece9f34019b1071b8bb7620f70be783cd6eec1/src/noworkflow/now/collection/prov_execution/external_strace.py">System-call tracer</a> · <a href="https://doi.org/10.1016/j.is.2026.102830">Pimentel et al., <em>The conception and evolution of noWorkflow</em>, §§ 3–7</a> · <a href="https://github.com/dew-uff/noworkflow-analysis/tree/is-2026-r1">Paper’s analysis scripts</a></p>
+</article>
+</body>
+</html>

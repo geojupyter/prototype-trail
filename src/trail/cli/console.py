@@ -347,7 +347,9 @@ class Run(Node):
         # taken before the observer starts, so that nothing recorded between the banner and
         # the first wakeup slips through the gap
         watching = trail.events.watch()
-        async with trail.watchdog.session:
+        jupyter = trail.jupyter
+        jupyter.on_notice = self.warn
+        async with trail.watchdog.session, jupyter.session:
             streaming = asyncio.create_task(
                 self.stream(watching),
                 name="trail-console-stream",
