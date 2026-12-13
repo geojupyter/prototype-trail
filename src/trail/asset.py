@@ -14,8 +14,8 @@ from trail.entry import Entry, EntryCollection
 from trail.util import PathLike
 
 if TYPE_CHECKING:
-    from trail.session import Access
     from trail.trail import Trail
+    from trail.watchdog import Access
 
 # a directory tracked with `ontrail DIR` holds everything in it
 EVERYTHING: Final = r'.*'
@@ -169,16 +169,20 @@ class Asset(Entry):
         collection.
         """
         collection = self._parent
-        destination = Path(destination).expanduser().resolve()
-        if destination == self.path:
+        path = (
+            Path(destination)
+            .expanduser()
+            .resolve()
+        )
+        if path == self.path:
             return self
         trail = self._trail
-        if trail.entries.is_metadata(destination):
-            raise ValueError(f"Cannot track Trail metadata: {destination}")
+        if trail.entries.is_metadata(path):
+            raise ValueError(f"Cannot track Trail metadata: {path}")
         previous = self.path
-        self.path = destination
+        self.path = path
         # a path holds one asset
-        occupant = collection.path2entry.get(destination)
+        occupant = collection.path2entry.get(path)
         if (
             occupant is not None
             and occupant is not self

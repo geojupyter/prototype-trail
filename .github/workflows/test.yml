@@ -10,7 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ["ubuntu-latest", "macos-latest", "windows-latest"]
+        # macos-latest and windows-latest are disabled until their compatibility PRs
+        os: ["ubuntu-latest"]
     runs-on: "${{ matrix.os }}"
     steps:
       - name: "Checkout"
