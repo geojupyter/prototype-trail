@@ -48,7 +48,7 @@ NOTES: Final = dedent(
     side by side all have to hold, 'or' takes either side, and a slice cuts what the terms
     before it left, so 'events (path=a.csv or path=b.csv) -5:' is the last five
     records of either file
-    'feed cls=WatchdogEvent or cls=DirectoryAccessEvent' filters new live output with the same
+    'feed cls=LayerV1Event or cls=WatchdogEvent' filters new live output with the same
     selection syntax; each 'feed' replaces the filter, and 'feed' alone shows all events
     slices count the whole event log; changing the filter does not replay earlier events
     every listing takes 'clear': 'assets clear -f' untracks what it lists and

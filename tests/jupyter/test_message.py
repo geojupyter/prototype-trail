@@ -8,9 +8,18 @@ import pytest
 
 from trail import Trail
 from trail.event import AddAssetEvent
+from trail.jupyter.layer import LayerEvent, LayerV1Event
+from trail.jupyter.message import Message
 from trail.jupyter.server import JSON, Secret, Server
 
-from .conftest import MAP_SCHEMA, map_event_json, receive_and_record, wait_until
+from .conftest import (
+    MAP_SCHEMA,
+    layer_event_json,
+    map_event_json,
+    receive_and_record,
+    source_reference_dict,
+    wait_until,
+)
 
 
 def test_only_stream_retries_are_deduplicated(
@@ -191,12 +200,12 @@ def test_unknown_and_bad_messages_do_not_end_the_feed(
         server: Server,
 ) -> None:
     for text in ('broken', '[]', '{}', '{"schema_id": null}'):
-        assert receive_and_record(server, text) is None
+        assert Message.from_text(server, text) is None
     payload = {
         'schema_id': 'https://other.invalid/v1',
         'action': 'anything',
     }
-    assert receive_and_record(server, json.dumps(payload)) is None
+    assert Message.from_text(server, json.dumps(payload)) is None
     assert server.counts.other[payload['schema_id']] == 1
     payload = {
         'schema_id': MAP_SCHEMA,
@@ -220,3 +229,158 @@ def test_messages_are_bounded_and_keep_arrival_numbers(
         for message in server.messages
     ] == [3, 4]
     assert len(trail.events.select('cls=JupyterEvent')) == 4
+
+
+def test_layer_payload_including_filters_is_preserved(
+        trail: Trail,
+        server: Server,
+) -> None:
+    payload = {
+        'schema_id': LayerV1Event.schema,
+        'subject': '42',
+        'verb': 'updated',
+        'object': {
+            'document_path': 'map.jGIS',
+            'layer_id': 'L1',
+            'old': {'filters': {}},
+            'new': {'filters': {'logicalOp': 'all', 'appliedFilters': [{
+                'feature': 'speed',
+                'value': 20,
+            }]}},
+        },
+    }
+    message = receive_and_record(server, json.dumps(payload))
+    event = message.event
+    assert isinstance(event, LayerV1Event)
+    assert event.data['object'] == payload['object']
+
+
+def test_layers_link_a_tracked_resource(
+        trail: Trail,
+        server: Server,
+) -> None:
+    root = trail.dir.parent
+    (root / 'data').mkdir()
+    data = root / 'data' / 'crossings.geojson'
+    data.write_text('{}', encoding='utf-8')
+    [asset] = trail.assets.add({data: None})
+    (root / 'maps').mkdir()
+    (root / 'maps' / 'city.jGIS').write_text('{}', encoding='utf-8')
+    shared = source_reference_dict('data/crossings.geojson', '../data/crossings.geojson')
+    events = []
+    for layer_id in ('L1', 'L2'):
+        text = layer_event_json(path='maps/city.jGIS', layer_id=layer_id, local=True, source=shared)
+        message = receive_and_record(server, text)
+        assert isinstance(message.event, LayerEvent)
+        events.append(message.event)
+    for event in events:
+        assert event.entry is not None
+        assert event.entry.path == root / 'maps' / 'city.jGIS'
+        assert event.source is not None
+        assert event.source.asset is asset
+        assert event.source.path == str(data)
+        rows = dict(event.details())
+        assert rows['source'] == 'GeoJSONSource'
+        assert rows['source.path'] == str(data)
+        assert rows['source.asset'] == asset.id
+    ids = [
+        event.id
+        for event in events
+    ]
+    assert trail.events.select(f'source.asset={asset.id}').ids == ids
+    reopened = Trail(trail.dir)
+    for event in events:
+        rebuilt = reopened.events[event.id]
+        assert isinstance(rebuilt, LayerEvent)
+        assert rebuilt.source is not None
+        assert rebuilt.source.asset is reopened.assets[asset.id]
+        assert rebuilt.to_record() == event.to_record()
+
+
+def test_source_follows_a_known_rename(
+        trail: Trail,
+        server: Server,
+) -> None:
+    root = trail.dir.parent
+    before = root / 'before.geojson'
+    before.write_text('{}', encoding='utf-8')
+    [asset] = trail.assets.add({before: None})
+    moved = root / 'moved.geojson'
+
+    async def run() -> None:
+        async with trail.watchdog.session:
+            before.rename(moved)
+            await wait_until(lambda: asset.path == moved)
+            text = layer_event_json(source=source_reference_dict('before.geojson'))
+            message = receive_and_record(server, text)
+            assert isinstance(message.event, LayerEvent)
+            assert message.event.source is not None
+            assert message.event.source.asset is asset
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        {'id': 'S1', 'type': 'RasterSource', 'urls': ['https://tile.org/{z}/{x}/{y}.png']},
+        {'id': 'S1', 'type': 'GeoJSONSource', 'inline': {'field': 'data', 'size': 12}},
+        source_reference_dict('../outside.geojson'),
+        source_reference_dict('/etc/passwd'),
+        {'id': 'S1', 'type': 'GeoJSONSource', 'path': 'x.geojson'},
+        'not a reference',
+        None,
+    ],
+)
+def test_unlinked_references_are_still_recorded(
+        value: object,
+        trail: Trail,
+        server: Server,
+) -> None:
+    message = receive_and_record(server, layer_event_json(source=value))
+    assert isinstance(message.event, LayerEvent)
+    assert message.event.source is None
+    rows = dict(message.event.details())
+    assert 'source.path' not in rows
+
+
+def test_untracked_file_outside_the_project_is_not_linked(
+        tmp_path_factory: pytest.TempPathFactory,
+        trail: Trail,
+        server: Server,
+) -> None:
+    outside = tmp_path_factory.mktemp('server')
+    (outside / 'x.geojson').write_text('{}', encoding='utf-8')
+    project = trail.dir.parent
+    root = project.parent
+    server.json = JSON(url=server.json.url, root=root, token=Secret('token'))
+    source = source_reference_dict(str(outside.relative_to(root) / 'x.geojson'))
+    message = receive_and_record(
+        server,
+        layer_event_json(path=f'{project.name}/map.jGIS', source=source),
+    )
+    assert isinstance(message.event, LayerEvent)
+    assert message.event.source is None
+    assert dict(message.event.details())['source'] == f"GeoJSONSource {source['path']}"
+    assert not outside.is_relative_to(project)
+
+
+def test_untracked_file_inside_the_project_is_shown_untracked(
+        trail: Trail,
+        server: Server,
+) -> None:
+    (trail.dir.parent / 'loose.geojson').write_text('{}', encoding='utf-8')
+    message = receive_and_record(
+        server,
+        layer_event_json(source=source_reference_dict('loose.geojson')),
+    )
+    event = message.event
+    assert isinstance(event, LayerEvent)
+    assert event.source is not None
+    assert event.source.path == str(trail.dir.parent / 'loose.geojson')
+    assert event.source.asset is None
+    assert dict(event.details())['source.asset'] == 'untracked'
+    assert 'loose.geojson' not in {
+        asset.path.name
+        for asset in trail.assets
+    }

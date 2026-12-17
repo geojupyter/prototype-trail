@@ -50,7 +50,7 @@ class Kernels(Node):
         self.log(kernel, execution, verb, at)  # logs `completed` or `errored`
 
     def log(self, kernel, execution, verb, at) -> ExecutionEvent:
-        event = ExecutionEvent(schema_id=..., data=data, server=..., src_path=..., timestamp=at)
+        event = ExecutionEvent(schema_id=..., data=data, server=..., path=..., timestamp=at)
         event.apply(self._trail)
 ```
 
@@ -102,7 +102,7 @@ def receive(self, kernel, text) -> ExecutionEvent | None:
 
 def log(self, kernel, execution, verb, at) -> ExecutionEvent:
     request = self.requests.get(execution.request_id)
-    src_path, asset = self.resolve(kernel, request.document_path)   # or self.resolve(kernel)
+    local_path, asset = self.resolve(kernel, request.document_path)   # or self.resolve(kernel)
     event.entry = asset
 ```
 
@@ -140,7 +140,7 @@ class ExecutionEvent(JupyterEvent):
 
 ### Storage and replay ([Deep Dive](#storage-and-replay-tldr))
 
-Each record is one JSON line in the log, written when the event is applied. The line holds `data`, `schema_id`, `server`, [`src_path`](../../src/trail/jupyter/event.py#L58), the record's `id` and `timestamp`, and the notebook's asset id. When a project opens, the log is replayed and each record is rebuilt as an `ExecutionEvent`. The kernel code reads the replayed log to avoid recording a recovered input or an attached notebook twice. **Observed:** after reopening the project, all 12 execution and kernel records of a test run rebuilt to equal records.
+Each record is one JSON line in the log, written when the event is applied. The line holds `data`, `schema_id`, `server`, [`path`](../../src/trail/jupyter/event.py#L58), the record's `id` and `timestamp`, and the notebook's asset id. When a project opens, the log is replayed and each record is rebuilt as an `ExecutionEvent`. The kernel code reads the replayed log to avoid recording a recovered input or an attached notebook twice. **Observed:** after reopening the project, all 12 execution and kernel records of a test run rebuilt to equal records.
 
 ```python
 # trail/event.py
@@ -415,7 +415,7 @@ def request(
     )
     while len(self.requests) > self.request_limit:
         self.requests.popitem(last=False)
-    record.src_path = document_path or ''
+    record.path = document_path or ''
     record.outcome = 'used'
     kernel = self.data.get((server.json.url, kernel_id))
     if kernel is None:
@@ -428,7 +428,7 @@ def request(
         self.start(kernel, execution)
 ```
 
-The consumer calls it from [`Consumer.receive`](../../src/trail/jupyter/consumer.py#L96) when the schema id equals [`NOTEBOOK`](../../src/trail/jupyter/consumer.py#L24). The source comment says why: the page's request names the cell of a kernel's execution. A `TypeError` is caught by `receive`, which marks the message `skipped` with the reason `invalid payload`. [`Kernels.requests`](../../src/trail/jupyter/kernels.py#L157) keeps the last 10000 requests ([`request_limit`](../../src/trail/jupyter/kernels.py#L148)). It never removes a request when its execution ends. The `Message` gets the page's path as sent, relative to the server root, as its [`src_path`](../../src/trail/jupyter/event.py#L58). This differs from the map messages, whose `src_path` is absolute. The comment on [`Message.src_path`](../../src/trail/jupyter/message.py#L41) states the exception: an absolute file path, or the page's own path for notebook messages. **Observed:** a page request for `analysis.ipynb` gave a `Message` with `src_path: analysis.ipynb`.
+The consumer calls it from [`Consumer.receive`](../../src/trail/jupyter/consumer.py#L96) when the schema id equals [`NOTEBOOK`](../../src/trail/jupyter/consumer.py#L24). The source comment says why: the page's request names the cell of a kernel's execution. A `TypeError` is caught by `receive`, which marks the message `skipped` with the reason `invalid payload`. [`Kernels.requests`](../../src/trail/jupyter/kernels.py#L157) keeps the last 10000 requests ([`request_limit`](../../src/trail/jupyter/kernels.py#L148)). It never removes a request when its execution ends. The `Message` gets the page's path as sent, relative to the server root, as its [`path`](../../src/trail/jupyter/event.py#L58). This differs from the map messages, whose `path` is absolute. The comment on [`Message.path`](../../src/trail/jupyter/message.py#L41) states the exception: an absolute file path, or the page's own path for notebook messages. **Observed:** a page request for `analysis.ipynb` gave a `Message` with `path: analysis.ipynb`.
 
 The last lines are for a request that arrives late: if the kernel's `execute_input` is already in, the page's message starts the execution now.
 
@@ -485,9 +485,9 @@ def log(
         request is not None
         and request.document_path
     ):
-        src_path, asset = self.resolve(kernel, request.document_path)
+        local_path, asset = self.resolve(kernel, request.document_path)
     else:
-        src_path, asset = self.resolve(kernel)
+        local_path, asset = self.resolve(kernel)
     data: dict[str, Any] = {
         'verb': verb,
         'kernel_id': kernel.id,
@@ -511,7 +511,7 @@ def log(
         schema_id=ExecutionEvent.schema,
         data=data,
         server=kernel.server.json.url,
-        src_path=src_path,
+        path=local_path,
         timestamp=at,
     )
     event.entry = asset
@@ -555,16 +555,16 @@ def resolve(
 
 The elided lines look up the asset with `trail.assets.get`. If the file exists inside the project but is not yet an asset, they scan it in, as [`Consumer.resolve`](../../src/trail/jupyter/consumer.py#L238) does for a map. [`Server.locate`](../../src/trail/jupyter/server.py#L298) joins the path to the server's root and refuses paths that climb out of it.
 
-| The page's message | The kernel's sessions | `src_path` and `entry` |
+| The page's message | The kernel's sessions | `path` and `entry` |
 |---|---|---|
 | Names a notebook | Any | The notebook's absolute path and its asset |
 | None, or no path | One session, and it is a notebook | That notebook |
 | None, or no path | Several sessions, or one that is not a file | Empty path and no entry. The `paths` row lists the session paths. |
 | Names a console, such as `console-9` | | An absolute path to a file that does not exist, and no entry |
 
-**Observed:** all four rows in a scenario run. The kernel shared by `analysis.ipynb` and `console-1` logged `started` and `completed` with no `src_path` and `paths: ['analysis.ipynb', 'console-1']`. A request whose page named `analysis.ipynb` on the same kernel logged both records against the notebook with its cell id. A request that named `console-9` gave a `src_path` under the project root and no entry. [`test_a_shared_kernel_names_no_notebook`](../../tests/jupyter/test_kernels.py#L192) and [`test_the_page_names_the_cell_and_notebook_of_a_shared_kernel`](../../tests/jupyter/test_kernels.py#L245) cover the first two.
+**Observed:** all four rows in a scenario run. The kernel shared by `analysis.ipynb` and `console-1` logged `started` and `completed` with no `path` and `paths: ['analysis.ipynb', 'console-1']`. A request whose page named `analysis.ipynb` on the same kernel logged both records against the notebook with its cell id. A request that named `console-9` gave a `path` under the project root and no entry. [`test_a_shared_kernel_names_no_notebook`](../../tests/jupyter/test_kernels.py#L192) and [`test_the_page_names_the_cell_and_notebook_of_a_shared_kernel`](../../tests/jupyter/test_kernels.py#L245) cover the first two.
 
-The `src_path` is the located path even when no asset was found. **Deduction:** a notebook outside the project, or one a rule leaves untracked, still prints its path with no entry.
+The `path` is the located path even when no asset was found. **Deduction:** a notebook outside the project, or one a rule leaves untracked, still prints its path with no entry.
 
 ### Recovering cells that ran earlier ([TLDR](#recovering-cells-that-ran-earlier-deep-dive))
 
@@ -657,7 +657,7 @@ def recover(
             event.apply(self._trail)
 ```
 
-The event has no `src_path`, no entry and no timestamp argument, so its timestamp is the moment of recovery. `paths` lists every session path of the kernel as context. The code comment says these paths do not show which document ran an input. The consequences match the report: a recovered record has no notebook, and history cannot say when the input ran or how it ended.
+The event has no `path`, no entry and no timestamp argument, so its timestamp is the moment of recovery. `paths` lists every session path of the kernel as context. The code comment says these paths do not show which document ran an input. The consequences match the report: a recovered record has no notebook, and history cannot say when the input ran or how it ended.
 
 **Observed:** a scenario kernel had run execution 2 live. A history reply listed the counts 1, 2 and 3. Trail logged `recovered` records for 1 and 3 only, and `kernel.history` was empty afterwards.
 
@@ -682,7 +682,7 @@ The listing omits the `id`, `timestamp`, `schema_id` and `server` rows. [`test_h
 
 ### The record class ([TLDR](#the-record-class-deep-dive))
 
-This section introduces the class that holds a cell record. [`ExecutionEvent`](../../src/trail/jupyter/event.py#L526) lives in `trail.jupyter.event`. `Kernels` builds it, and the console and [`trail.events.select`](../../src/trail/collection.py#L75) read it. It extends [`JupyterEvent`](../../src/trail/jupyter/event.py#L36), which holds `schema_id`, `data`, `server`, `src_path` and `entry`, and [`Event`](../../src/trail/event.py#L59) before it.
+This section introduces the class that holds a cell record. [`ExecutionEvent`](../../src/trail/jupyter/event.py#L526) lives in `trail.jupyter.event`. `Kernels` builds it, and the console and [`trail.events.select`](../../src/trail/collection.py#L75) read it. It extends [`JupyterEvent`](../../src/trail/jupyter/event.py#L36), which holds `schema_id`, `data`, `server`, `path` and `entry`, and [`Event`](../../src/trail/event.py#L59) before it.
 
 ```python
 @dataclass(kw_only=True, slots=True, repr=False)
@@ -734,7 +734,7 @@ The duration is the kernel's own span from `busy` to `idle`. It is not the diffe
 
 #### Printing
 
-[`ExecutionEvent._repr_items`](../../src/trail/jupyter/event.py#L587) yields the rows the console prints, after the [`JupyterEvent` rows](../../src/trail/jupyter/event.py#L107) (`id`, `timestamp`, `schema_id`, `server`, `src_path` and `verb`):
+[`ExecutionEvent._repr_items`](../../src/trail/jupyter/event.py#L587) yields the rows the console prints, after the [`JupyterEvent` rows](../../src/trail/jupyter/event.py#L107) (`id`, `timestamp`, `schema_id`, `server`, `path` and `verb`):
 
 ```python
 def _repr_items(self) -> Iterator[tuple[str, object]]:
@@ -763,7 +763,7 @@ def _repr_items(self) -> Iterator[tuple[str, object]]:
         yield 'error', f"{error.get('ename')}: {error.get('evalue')}"
     if self.cell_id is not None:
         yield 'cell_id', self.cell_id
-    if not self.src_path:
+    if not self.path:
         paths = self.data.get('paths')
         if paths:
             yield 'paths', paths
@@ -781,7 +781,7 @@ A run with outputs:
 ```text
 3. ExecutionEvent
     timestamp: 12 10:33:19.981
-    src_path: analysis.ipynb
+    path: analysis.ipynb
     verb: completed
     execution_count: 2
     duration: 0.010 s
@@ -795,7 +795,7 @@ A failing run. The start prints the code, and the end prints the error:
 ```text
 4. ExecutionEvent
     timestamp: 12 10:33:21.189
-    src_path: analysis.ipynb
+    path: analysis.ipynb
     verb: started
     execution_count: 3
     code: 1 / 0
@@ -803,7 +803,7 @@ A failing run. The start prints the code, and the end prints the error:
     kernel_id: K1
 5. ExecutionEvent
     timestamp: 12 10:33:21.278
-    src_path: analysis.ipynb
+    path: analysis.ipynb
     verb: errored
     execution_count: 3
     duration: 0.089 s
@@ -857,7 +857,7 @@ This section covers what the log keeps for a cell record and how it is rebuilt. 
 
 #### Writing
 
-[`Event.to_record`](../../src/trail/event.py#L169) writes every dataclass field except the entry, then the class name, then the entry's id and type. `ExecutionEvent` has no field of its own, so its record is the common one. **Observed:** a stored record has these keys, in this order: `id`, `timestamp`, `is_accepted`, `schema_id`, `data`, `server`, `src_path`, `cls`, `entry`, `entry_type`. `entry` is the notebook asset's id, or `None` for a recovered record or a shared kernel. `src_path` is absolute. The properties and the printed rows are computed from `data` on each access.
+[`Event.to_record`](../../src/trail/event.py#L169) writes every dataclass field except the entry, then the class name, then the entry's id and type. `ExecutionEvent` has no field of its own, so its record is the common one. **Observed:** a stored record has these keys, in this order: `id`, `timestamp`, `is_accepted`, `schema_id`, `data`, `server`, `path`, `cls`, `entry`, `entry_type`. `entry` is the notebook asset's id, or `None` for a recovered record or a shared kernel. `path` is absolute. The properties and the printed rows are computed from `data` on each access.
 
 The `data` of an `errored` record holds these keys, in this order: `verb`, `kernel_id`, `kernel_session`, `request_id`, `execution_count`, `code`, `paths`, `started_at`, `cell_id`, `document_path`, `ended_at`, `outputs`, `error` and `started_id`. The `error` holds `ename` and `evalue`. A `started` record stops at `document_path`, and a `recovered` record has the keys listed in [`recover`](#recovering-cells-that-ran-earlier-tldr).
 

@@ -2,19 +2,73 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import ClassVar
 
+import jsonschema
 import pytest
+import yaml
 
 from trail import Trail
 from trail.asset import Asset
 from trail.cli.command import Query
 from trail.event import Event
 from trail.jupyter.event import JupyterEvent
+from trail.jupyter.layer import LayerEvent, LayerV1Event, _summary
 from trail.jupyter.server import Server
 
-from .conftest import MAP_SCHEMA, map_event_json, receive_and_record
+from .conftest import (
+    MAP_SCHEMA,
+    layer_event_json,
+    map_event_json,
+    receive_and_record,
+    source_reference_dict,
+)
 
+
+@pytest.mark.parametrize('name', ['layer'])
+def test_schema_registry_and_roundtrip(
+        name: str,
+        trail: Trail,
+        server: Server,
+) -> None:
+    path = Path(__file__).parent / 'schemas' / f'{name}_v1.yaml'
+    schema = yaml.safe_load(path.read_text(encoding='utf-8'))
+    obj = {'document_path': 'map.jGIS'}
+    if name == 'layer':
+        verb = 'updated'
+        obj.update(layer_id='layer-1', old={'name': 'old'}, new={'name': 'new'})
+    payload = {
+        'subject': '42',
+        'verb': verb,
+        'object': obj,
+    }
+    payload['future_field'] = {'nested': [1, 2, 3]}
+    jsonschema.validate(payload, schema)
+    capsule = dict(
+        schema_id=schema['$id'],
+        **payload,
+    )
+    text = json.dumps(capsule)
+    message = receive_and_record(server, text, at=1000)
+    assert message.event is not None
+    event = message.event
+    assert isinstance(event, JupyterEvent)
+    assert type(event) is JupyterEvent.registry[schema['$id']]
+    assert event.schema == schema['$id']
+    assert event.to_record()['cls'] == type(event).__name__
+    assert event.data == payload
+    assert event.timestamp.timestamp() == 1000
+    reopened = Trail(trail.dir)
+    rebuilt = reopened.events[event.id]
+    assert isinstance(rebuilt, JupyterEvent)
+    assert type(rebuilt) is type(event)
+    assert rebuilt.to_record() == event.to_record()
+    assert rebuilt.entry is reopened.assets[event.entry.id]
+    if name == 'layer':
+        assert isinstance(event, LayerEvent)
+        assert event.layer == 'new'
+        assert event.layer_id == 'layer-1'
 
 def test_null_entry_and_unknown_schema_survive_replay(
         trail: Trail,
@@ -100,11 +154,108 @@ def test_registered_names_cannot_be_replaced() -> None:
     Event.classes.pop('SlotsTestEvent')
 
 
+def test_schema_copies_match_installed_eventfeed() -> None:
+    core = pytest.importorskip('jupytergis_core')
+    upstream = Path(core.__file__).parent / 'event_schemas'
+    copies = Path(__file__).parent / 'schemas'
+    for path in upstream.glob('*.yaml'):
+        if not (copies / path.name).is_file():
+            continue
+        source = yaml.safe_load(path.read_text(encoding='utf-8'))
+        copied = yaml.safe_load((copies / path.name).read_text(encoding='utf-8'))
+        assert copied == source
+
+
+def test_classes_are_registered_before_replay() -> None:
+    assert Event.classes['LayerV1Event'] is LayerV1Event
+
+
 def test_query_preserves_payload_paths_and_resolves_entry_paths(
         trail: Trail,
         server: Server,
 ) -> None:
-    message = receive_and_record(server, map_event_json())
+    message = receive_and_record(server, layer_event_json())
     query = Query(trail.events, trail.dir.parent)
     assert query('data.object.document_path=map.jGIS').ids == [message.event.id]
     assert query('cls=JupyterEvent entry.path=map.jGIS').ids == [message.event.id]
+
+
+@pytest.mark.parametrize(('local', 'expected'), [(True, True), (False, False), (None, None)])
+def test_local_is_shown_and_selectable(
+        local: bool | None,
+        expected: bool | None,
+        trail: Trail,
+        server: Server,
+) -> None:
+    extra = {}
+    if local is not None:
+        extra['local'] = local
+    message = receive_and_record(server, layer_event_json(**extra))
+    event = message.event
+    assert isinstance(event, LayerV1Event)
+    assert event.is_local is expected
+    rows = dict(event.details())
+    if expected is None:
+        assert 'local' not in rows
+    else:
+        assert rows['local'] is expected
+    selected = trail.events.select('is_local=false')
+    assert (event in selected) is (expected is False)
+
+
+def test_source_summary() -> None:
+    file = source_reference_dict('data/x.geojson', '../data/x.geojson')
+    assert _summary(file) == 'GeoJSONSource'
+    url = {'id': 'S2', 'type': 'RasterSource', 'urls': ['https://tile.org/{z}/{x}/{y}.png']}
+    assert _summary(url) == 'RasterSource https://tile.org/{z}/{x}/{y}.png'
+    package = source_reference_dict(
+        'roads.gpkg',
+        type='GeoPackageVectorSource',
+        tables=['roads', 'bridges'],
+    )
+    assert _summary(package) == 'GeoPackageVectorSource (roads, bridges)'
+    inline = {'id': 'S3', 'type': 'GeoJSONSource', 'inline': {'field': 'data', 'size': 48213}}
+    assert _summary(inline) == 'GeoJSONSource inline data 47.1 KiB'
+    for value in (None, 'S1', {'id': 'S1'}, {'id': 'S1', 'type': 1}):
+        assert _summary(value) is None
+    malformed = {
+        'id': 1,
+        'type': 'GeoJSONSource',
+        'path': 3,
+        'urls': 'x',
+        'inline': {'field': 'data'},
+    }
+    assert _summary(malformed) == 'GeoJSONSource'
+
+
+def test_baseline_history_replays(
+        trail: Trail,
+        server: Server,
+) -> None:
+    root = trail.dir.parent
+    (root / 'maps').mkdir()
+    (root / 'data').mkdir()
+    (root / 'maps' / 'city.jGIS').write_text('{}', encoding='utf-8')
+    data = root / 'data' / 'crossings.geojson'
+    data.write_text('{}', encoding='utf-8')
+    [asset] = trail.assets.add({data: None})
+    schemas = {}
+    for path in (Path(__file__).parent / 'schemas').glob('*.yaml'):
+        schema = yaml.safe_load(path.read_text(encoding='utf-8'))
+        schemas[schema['$id']] = schema
+    path = Path(__file__).parent / 'fixtures' / 'baseline.json'
+    messages = json.loads(path.read_text(encoding='utf-8'))
+    for payload in messages:
+        text = json.dumps(payload)
+        schema_id = payload.pop('schema_id')
+        jsonschema.validate(payload, schemas[schema_id], format_checker=jsonschema.FormatChecker())
+        message = receive_and_record(server, text)
+        assert message.event is not None
+    assert len(trail.events.select(f'cls=LayerEvent source.asset={asset.id}')) == 2
+    [remote] = trail.events.select('cls=LayerEvent is_local=false')
+    assert remote.verb == 'added'
+    assert 'inline' in dict(remote.details())['source']
+    reopened = Trail(trail.dir)
+    assert reopened.events.ids == trail.events.ids
+    for event in trail.events.select('cls=JupyterEvent'):
+        assert reopened.events[event.id].to_record() == event.to_record()

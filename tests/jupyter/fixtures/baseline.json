@@ -1,0 +1,83 @@
+[
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "1928399274",
+    "verb": "added",
+    "local": true,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "layer-crossings",
+      "new": {
+        "name": "crossings",
+        "type": "VectorLayer",
+        "visible": true,
+        "parameters": {
+          "source": "src-crossings",
+          "color": {
+            "circle-fill-color": "#ff0000"
+          }
+        }
+      },
+      "source": {
+        "id": "src-crossings",
+        "type": "GeoJSONSource",
+        "path": "../data/crossings.geojson",
+        "resolved_path": "data/crossings.geojson"
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "1928399274",
+    "verb": "added",
+    "local": true,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "layer-signals",
+      "new": {
+        "name": "signals",
+        "type": "VectorLayer",
+        "visible": true,
+        "parameters": {
+          "source": "src-crossings"
+        }
+      },
+      "source": {
+        "id": "src-crossings",
+        "type": "GeoJSONSource",
+        "path": "../data/crossings.geojson",
+        "resolved_path": "data/crossings.geojson"
+      }
+    }
+  },
+  {
+    "schema_id": "https://schema.jupytergis.org/events/layer/v1",
+    "subject": "647599818",
+    "verb": "added",
+    "local": false,
+    "object": {
+      "document_path": "maps/city.jGIS",
+      "layer_id": "f7c35f9c-9923-4b29-9ea9-0c82806d660a",
+      "new": {
+        "name": "from python",
+        "filters": null,
+        "parameters": {
+          "symbologyState": null,
+          "source": "16be430b-f2dc-4ac0-9b0a-d9b8c0a78cff",
+          "color": {},
+          "opacity": 1
+        },
+        "visible": true,
+        "type": "VectorLayer"
+      },
+      "source": {
+        "id": "16be430b-f2dc-4ac0-9b0a-d9b8c0a78cff",
+        "type": "GeoJSONSource",
+        "inline": {
+          "field": "data",
+          "size": 374
+        }
+      }
+    }
+  }
+]

@@ -364,7 +364,7 @@ def _repr_items(self) -> Iterator[tuple[str, object]]:
             yield name, value
 ```
 
-The rows follow the [`JupyterEvent` rows](../../src/trail/jupyter/event.py#L107): `id`, `timestamp`, `schema_id`, `server`, [`src_path`](../../src/trail/jupyter/event.py#L58) and `verb`. A mode with no name in `labels` is printed as sent. A missing `mode`, `previous`, `frontend_id` or `focus_seq` leaves its row out. The console adds an `entry` row last, through [`Renderer.parameters`](../../src/trail/cli/render.py#L111). [`Renderer.verb`](../../src/trail/cli/render.py#L254) returns the verb for the heading, and [`VERB_STYLES`](../../src/trail/cli/theme.py#L46) has no entry for `changed`, so the heading uses the default `event` style. [`test_mode_labels_and_selection`](../../tests/jupyter/test_events.py#L391) checks the labels, the `Renderer.verb` and the selections.
+The rows follow the [`JupyterEvent` rows](../../src/trail/jupyter/event.py#L107): `id`, `timestamp`, `schema_id`, `server`, [`path`](../../src/trail/jupyter/event.py#L58) and `verb`. A mode with no name in `labels` is printed as sent. A missing `mode`, `previous`, `frontend_id` or `focus_seq` leaves its row out. The console adds an `entry` row last, through [`Renderer.parameters`](../../src/trail/cli/render.py#L111). [`Renderer.verb`](../../src/trail/cli/render.py#L254) returns the verb for the heading, and [`VERB_STYLES`](../../src/trail/cli/theme.py#L46) has no entry for `changed`, so the heading uses the default `event` style. [`test_mode_labels_and_selection`](../../tests/jupyter/test_events.py#L391) checks the labels, the `Renderer.verb` and the selections.
 
 #### What each record looks like
 
@@ -374,14 +374,14 @@ A tool picked, and the return to panning:
 
 ```text
 0. ModeV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: changed
     mode: Add Marker
     previous: none
     frontend_id: 34d02c8a-db83-4f58-b6d4-dff696c77bcb
     focus_seq: 6
 1. ModeV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: changed
     mode: none
     previous: Add Marker
@@ -393,20 +393,20 @@ The other tools gave `mode: Identify` three times, with `previous: none` each ti
 
 ```text
 0. ModeV1Event
-    src_path: map.jGIS
+    path: map.jGIS
     verb: changed
     mode: measuring
     previous: none
 1. ModeV1Event
-    src_path: map.jGIS
+    path: map.jGIS
     verb: changed
     mode: Identify
 2. ModeV1Event
-    src_path: map.jGIS
+    path: map.jGIS
     verb: changed
 3. JupyterEvent
     schema_id: https://schema.jupytergis.org/events/mode/v2
-    src_path: map.jGIS
+    path: map.jGIS
     verb: changed
 ```
 
@@ -430,7 +430,7 @@ A query uses the raw value, so `mode=identifying` selects the records that print
 
 This section covers what the log keeps for a tool record and how it is rebuilt. The writing and reading paths are shared with the other families ([Layer events](11-15-1-layer-event.md#storage-and-replay-tldr)).
 
-[`Event.to_record`](../../src/trail/event.py#L169) writes every dataclass field except the entry. `ModeEvent` has none of its own. **Observed:** a stored record has these keys, in this order: `id`, `timestamp`, `is_accepted`, `schema_id`, `data`, `server`, `src_path`, `cls`, `entry`, `entry_type`. `data` holds the message without its `schema_id`: `subject`, `verb`, `time`, `frontend_id`, `focus_seq` and `object`. The toolbar names are computed when the record prints. The record's time is the moment Trail received the message, and the page's `time` stays in `data`.
+[`Event.to_record`](../../src/trail/event.py#L169) writes every dataclass field except the entry. `ModeEvent` has none of its own. **Observed:** a stored record has these keys, in this order: `id`, `timestamp`, `is_accepted`, `schema_id`, `data`, `server`, `path`, `cls`, `entry`, `entry_type`. `data` holds the message without its `schema_id`: `subject`, `verb`, `time`, `frontend_id`, `focus_seq` and `object`. The toolbar names are computed when the record prints. The record's time is the moment Trail received the message, and the page's `time` stays in `data`.
 
 [`JSONL.read`](../../src/trail/event.py#L625) replays the log, and [`Event.from_record`](../../src/trail/event.py#L128) finds the class by its stored name. **Observed results.** Reopening the project in the scenario run rebuilt all 10 tool records to equal records, and `Jupyter.focus` gave the same timeline. [`test_baseline_history_replays`](../../tests/jupyter/test_events.py#L411) does this for the captured session and also checks that the timeline of the page has the records in order. [`test_schema_registry_and_roundtrip`](../../tests/jupyter/test_events.py#L37) does it for a `mode/v1` message.
 

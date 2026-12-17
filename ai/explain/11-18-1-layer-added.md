@@ -6,7 +6,7 @@ You add a layer called `crossings` to a map. JupyterLab is the browser workspace
 
 ```text
 LayerV1Event(
-    src_path=<project>/maps/city.jGIS, verb=added, local=True,
+    path=<project>/maps/city.jGIS, verb=added, local=True,
     layer_id=layer-crossings, layer=crossings,
     source=GeoJSONSource ../data/crossings.geojson,
     resource_path=<project>/data/crossings.geojson,
@@ -330,7 +330,7 @@ event = event_cls(
     schema_id=record.schema_id,
     data=data,
     server=record.server,
-    src_path=found.src_path,
+    path=found.path,
     timestamp=record.timestamp,
 )
 event.entry = found.asset
@@ -551,7 +551,7 @@ def is_local(self) -> bool | None:
   "is_accepted": false,
   "schema_id": "https://schema.jupytergis.org/events/layer/v1",
   "server": "http://localhost:8888/",
-  "src_path": "/tmp/tmpr_dg43v0/maps/city.jGIS",
+  "path": "/tmp/tmpr_dg43v0/maps/city.jGIS",
   "resource_id": "1e9fb00e90ae4b6b88ec42bbb5c649b0",
   "resource_path": "/tmp/tmpr_dg43v0/data/crossings.geojson",
   "cls": "LayerV1Event",
@@ -570,7 +570,7 @@ A notebook can call `GISDocument.add_geojson_layer`. The kernel writes the layer
 
 ```text
 LayerV1Event(
-    src_path=<project>/maps/city.jGIS, verb=added, local=False,
+    path=<project>/maps/city.jGIS, verb=added, local=False,
     layer_id=f7c35f9c-9923-4b29-9ea9-0c82806d660a, layer=from python,
     source=GeoJSONSource inline data 374 B)
 ```

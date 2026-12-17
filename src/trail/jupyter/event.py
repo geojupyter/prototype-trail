@@ -3,9 +3,12 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from trail.event import Event
+
+if TYPE_CHECKING:
+    from trail.jupyter.message import Message
 
 
 def intern(value: Any) -> Any:
@@ -87,6 +90,34 @@ class JupyterEvent(Event):
         """Normalize the ID and intern the keys of `data`."""
         Event.__post_init__(self)
         self.data = intern(self.data)
+
+    @classmethod
+    def from_message(
+            cls,
+            message: Message,
+            /,
+            **fields: object,
+    ) -> JupyterEvent:
+        # ai: review docstring
+        """
+        Build the event for a message whose map file was found.
+
+        Args:
+            message:
+                Message with `path` set. Its `asset` is None if the file is not tracked.
+            **fields:
+                Extra fields of the event. A subclass passes the fields it reads from the payload.
+        """
+        # a class without a schema of its own keeps the message's
+        if not isinstance(cls.schema, str):
+            fields['schema'] = message.schema
+        data = message.data
+        server = message.server.json.url
+        path = message.path
+        timestamp = message.timestamp
+        out = cls(data=data, server=server, path=path, timestamp=timestamp, **fields)
+        out.entry = message.asset
+        return out
 
     @property
     def verb(self) -> str:

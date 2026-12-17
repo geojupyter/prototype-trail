@@ -8,11 +8,9 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal
-from uuid import uuid4
 
 from trail import fmt
 from trail.asset import Asset
-from trail.collection import Collection
 from trail.details import Detailed
 from trail.jupyter.event import JupyterEvent
 
@@ -60,8 +58,6 @@ class Message(Detailed):
     schema: str
     # the payload without its schema id
     data: dict[str, Any] = field(repr=False)
-    # key in Messages
-    id: str = field(default_factory=lambda: uuid4().hex)
     # absolute path of the file named by the message
     path: str = ''
     # why it was skipped, or empty if it was not
@@ -171,8 +167,8 @@ class Message(Detailed):
         """
         Find the map file and its tracked asset, then record the event.
 
-        Writes the file to `path` and the asset to `asset`. Skips the message if the file cannot
-        be used or the delivery was already recorded.
+        Writes the file to `path` and the asset to `asset`. Skips the message if the file cannot be
+        used or the delivery was already recorded.
 
         Raises:
             TypeError:
@@ -200,7 +196,7 @@ class Message(Detailed):
             raise ValueError('Expected a document path or null')
         subject = data.get('subject')
         if (
-                'subject' in data
+'subject' in data
                 and not isinstance(subject, str)
         ):
             raise ValueError('Expected a subject string')
@@ -212,7 +208,7 @@ class Message(Detailed):
         ):
             self.skip_reason = SkipReason.UNSAVED
             return
-        path = server.locate(document_path)
+        path = server.local_path(document_path)
         if path is None:
             self.skip_reason = SkipReason.OUTSIDE_ROOT
             return
@@ -279,18 +275,8 @@ class Message(Detailed):
             if delivery in messages.deliveries:
                 self.skip_reason = SkipReason.DUPLICATE_DELIVERY
                 return
-        event_cls = JupyterEvent.registry.get(self.schema)
-        fields = dict(
-            data=data,
-            server=server.json.url,
-            path=self.path,
-            timestamp=self.timestamp,
-        )
-        if event_cls is None:
-            event = JupyterEvent(schema=self.schema, **fields)
-        else:
-            event = event_cls(**fields)
-        event.entry = asset
+        event_cls = JupyterEvent.registry.get(self.schema, JupyterEvent)
+        event = event_cls.from_message(self)
         # todo: add burst and save handling for non-focus events separately
         event.apply(trail)
         self.event = event
@@ -301,41 +287,32 @@ class Message(Detailed):
                 messages.deliveries.popitem(last=False)
 
 
-class Messages(Collection[str, Message]):
-    """The latest messages from one server's feed, kept in memory."""
+class Messages(list[Message]):
+    # ai: review docstring
+    """The latest messages from one server's feed, oldest first, kept in memory."""
 
-    # server that sent the messages
-    _parent: Server
     # most messages kept
     limit = 1000
     # most recorded deliveries remembered
     delivery_limit = 10000
 
-    def __init__(self, parent: Server) -> None:
-        """Keep the messages and delivery history of one server."""
-        super().__init__(parent)
+    def __init__(self) -> None:
+        # ai: review docstring
+        """Start with no messages and no delivery history."""
+        super().__init__()
         # stream and sequence number of recorded messages, oldest first
         self.deliveries: OrderedDict[tuple[str, int], None] = OrderedDict()
 
-    @property
-    def types(self) -> list[type[Message]]:
-        """The record type accepted by the collection."""
-        out = [Message]
+    def append(self, message: Message) -> None:
+        # ai: review docstring
+        """Keep a message, dropping the oldest beyond the limit."""
+        super().append(message)
+        excess = len(self) - self.limit
+        if excess > 0:
+            del self[:excess]
+
+    def __repr__(self) -> str:
+        # ai: review docstring
+        """Show each message and what became of it."""
+        out = fmt.items(type(self).__name__, self)
         return out
-
-    def __setitem__(
-            self,
-            key: str,
-            value: Message,
-    ) -> None:
-        """Hold a message, dropping the oldest beyond the limit."""
-        if key not in self.data:
-            self.ids.append(key)
-        self.data[key] = value
-        while len(self.ids) > self.limit:
-            del self.data[self.ids.pop(0)]
-
-    def __delitem__(self, key: str) -> None:
-        """Remove the message and its key from the arrival order."""
-        del self.data[key]
-        self.ids.remove(key)

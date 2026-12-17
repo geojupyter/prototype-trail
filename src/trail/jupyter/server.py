@@ -296,7 +296,7 @@ class Server(Detailed):
     @cached_property
     def messages(self) -> Messages:
         """The latest messages from the server's feed."""
-        out = Messages(self)
+        out = Messages()
         return out
 
     @property
@@ -337,7 +337,7 @@ class Server(Detailed):
         out = urlunsplit((scheme, parts.netloc, parts.path + 'api/events/subscribe', '', ''))
         return out
 
-    def locate(self, document_path: str) -> Path | None:
+    def local_path(self, document_path: str) -> Path | None:
         # ai: review docstring
         """
         Resolve a server path below the server root.

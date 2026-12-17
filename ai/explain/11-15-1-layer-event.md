@@ -11,7 +11,7 @@ Each section opens with an **observed** record from the [12 November coverage ru
 ### Layer Added ([Deep Dive](#layer-added-tldr))
 
 ```text
-LayerV1Event(verb='added', src_path='maps/city.jGIS', layer='crossings',
+LayerV1Event(verb='added', path='maps/city.jGIS', layer='crossings',
              resource_path='data/crossings.geojson')
 ```
 
@@ -35,7 +35,7 @@ record.outcome = 'recorded'
 ### Layer Updated ([Deep Dive](#layer-updated-tldr))
 
 ```text
-LayerV1Event(verb='updated', src_path='maps/city.jGIS', layer='streets',
+LayerV1Event(verb='updated', path='maps/city.jGIS', layer='streets',
              change=['visible False → True', 'opacity 0.7 → 0.3'])
 ```
 
@@ -55,7 +55,7 @@ out += field_changes(
 ### Layer Removed ([Deep Dive](#layer-removed-tldr))
 
 ```text
-LayerV1Event(verb='removed', src_path='maps/city.jGIS', layer='crossings',
+LayerV1Event(verb='removed', path='maps/city.jGIS', layer='crossings',
              resource_path='data/crossings_2026.geojson')
 ```
 
@@ -70,7 +70,7 @@ source = references.get(oldSource);
 ### Layer Added from Python ([Deep Dive](#layer-added-from-python-tldr))
 
 ```text
-LayerV1Event(verb='added', src_path='maps/city.jGIS', local=False, layer='from python')
+LayerV1Event(verb='added', path='maps/city.jGIS', local=False, layer='from python')
 ```
 
 A notebook calls [`GISDocument.add_geojson_layer`](../../../eventfeed/python/jupytergis_lab/jupytergis_lab/notebook/gis_document.py#L486) to [write a layer](../../../eventfeed/python/jupytergis_lab/jupytergis_lab/notebook/gis_document.py#L1324) to its copy of the shared map. The browser receives the synchronized change and [includes its transaction locality](../../../eventfeed/python/jupytergis_core/src/eventFeed/plugin.ts#L98) in the usual `added` message. Trail's [`is_local`](../../src/trail/jupyter/event.py#L98) is `False` when the edit came from another copy, including another browser view.
@@ -85,7 +85,7 @@ local: event.transaction.local,
 ### Filter Added ([Deep Dive](#filter-added-tldr))
 
 ```text
-LayerV1Event(verb='updated', src_path='maps/earthquakes.jGIS', layer='Earthquakes',
+LayerV1Event(verb='updated', path='maps/earthquakes.jGIS', layer='Earthquakes',
              filter_added='mag > 5')
 ```
 
@@ -108,7 +108,7 @@ JupyterGIS commit `932c09ae` extended the layer messages. Trail commit `2c6f123`
 
 ```text
 LayerV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: added
     local: True
     layer_id: layer-crossings
@@ -172,7 +172,7 @@ def route(
     data = record.data
     ...
     found = self.resolve(server, data)
-    record.src_path = found.src_path
+    record.path = found.path
     if found.reason is not None:
         record.outcome = 'skipped'
         record.reason = found.reason
@@ -183,7 +183,7 @@ def route(
         schema_id=record.schema_id,
         data=data,
         server=record.server,
-        src_path=found.src_path,
+        path=found.path,
         timestamp=record.timestamp,
     )
     event.entry = found.asset
@@ -209,7 +209,7 @@ def route(
 
 ```text
 LayerV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: updated
     layer_id: layer-streets
     layer: streets
@@ -316,7 +316,7 @@ def changes(self) -> list[str]:
 
 ```text
 LayerV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: removed
     layer_id: layer-crossings
     layer: crossings
@@ -349,7 +349,7 @@ def layer(self) -> str | None:
 
 ```text
 LayerV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: added
     local: False
     layer: from python
@@ -380,7 +380,7 @@ def is_local(self) -> bool | None:
 
 ```text
 LayerV1Event
-    src_path: maps/earthquakes.jGIS
+    path: maps/earthquakes.jGIS
     verb: updated
     layer: Earthquakes
     filter added: mag > 5

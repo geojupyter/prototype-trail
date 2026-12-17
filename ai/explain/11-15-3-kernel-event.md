@@ -47,7 +47,7 @@ class Kernels(Node):
         self.log_session(kernel, 'attached', path)  # or 'detached'
 
     def log_session(self, kernel, verb, path) -> KernelSessionEvent:
-        event = KernelSessionEvent(schema_id=..., data=data, server=..., src_path=src_path)
+        event = KernelSessionEvent(schema_id=..., data=data, server=..., path=local_path)
         event.apply(self._trail)
 ```
 
@@ -408,7 +408,7 @@ def log_session(
         path: str,
 ) -> KernelSessionEvent:
     """Log a kernel session event."""
-    src_path, asset = self.resolve(kernel, path)
+    local_path, asset = self.resolve(kernel, path)
     data = {
         'verb': verb,
         'kernel_id': kernel.id,
@@ -420,14 +420,14 @@ def log_session(
         schema_id=KernelSessionEvent.schema,
         data=data,
         server=kernel.server.json.url,
-        src_path=src_path,
+        path=local_path,
     )
     event.entry = asset
     event.apply(self._trail)
     return event
 ```
 
-[`resolve`](../../src/trail/jupyter/kernels.py#L572) is the method [Cell events](11-15-2-cell-event.md#joining-the-two-reports-tldr) describes. Here it is given the notebook's path, so it joins it to the server's root, looks up the asset, and scans the file in if it is inside the project and not yet an asset. [`src_path`](../../src/trail/jupyter/event.py#L58) is the located path, and `entry` is the asset or `None`. The event takes no timestamp, so its time is the moment `log_session` ran, which is when Trail polled or read the broadcast.
+[`resolve`](../../src/trail/jupyter/kernels.py#L572) is the method [Cell events](11-15-2-cell-event.md#joining-the-two-reports-tldr) describes. Here it is given the notebook's path, so it joins it to the server's root, looks up the asset, and scans the file in if it is inside the project and not yet an asset. [`path`](../../src/trail/jupyter/event.py#L58) is the located path, and `entry` is the asset or `None`. The event takes no timestamp, so its time is the moment `log_session` ran, which is when Trail polled or read the broadcast.
 
 The `kernel_session` of an `attached` record is empty. Trail connects to a kernel after it logs the attachment, so it has not seen the kernel's stamp yet.
 
@@ -483,7 +483,7 @@ Three other things follow from the code:
 
 ### The record class ([TLDR](#the-record-class-deep-dive))
 
-This section introduces the class that holds a kernel record. [`KernelSessionEvent`](../../src/trail/jupyter/event.py#L624) lives in `trail.jupyter.event`. `Kernels.log_session` builds it, and the console and [`trail.events.select`](../../src/trail/collection.py#L75) read it. It extends [`JupyterEvent`](../../src/trail/jupyter/event.py#L36), which holds `schema_id`, `data`, `server`, `src_path` and `entry`.
+This section introduces the class that holds a kernel record. [`KernelSessionEvent`](../../src/trail/jupyter/event.py#L624) lives in `trail.jupyter.event`. `Kernels.log_session` builds it, and the console and [`trail.events.select`](../../src/trail/collection.py#L75) read it. It extends [`JupyterEvent`](../../src/trail/jupyter/event.py#L36), which holds `schema_id`, `data`, `server`, `path` and `entry`.
 
 ```python
 @dataclass(kw_only=True, slots=True, repr=False)
@@ -521,11 +521,11 @@ def _repr_items(self) -> Iterator[tuple[str, object]]:
         value = getattr(self, name)
         if value:
             yield name, value
-    if not self.src_path:
+    if not self.path:
         yield 'path', self.path
 ```
 
-The rows follow the [`JupyterEvent` rows](../../src/trail/jupyter/event.py#L107): `id`, `timestamp`, `schema_id`, `server`, `src_path` and `verb`. The `path` row appears only when the record found no file, so that the console still names the notebook. The console adds an `entry` row last, through [`Renderer.parameters`](../../src/trail/cli/render.py#L111). [`Renderer.verb`](../../src/trail/cli/render.py#L254) returns the verb for the heading, and [`VERB_STYLES`](../../src/trail/cli/theme.py#L46) colors it. It has no entry for `attached`, `restarted` or `detached`, so these headings use the default `event` style. `closed` and `deactivated` of the map records have a style, so a kernel's end is not colored like a map's.
+The rows follow the [`JupyterEvent` rows](../../src/trail/jupyter/event.py#L107): `id`, `timestamp`, `schema_id`, `server`, `path` and `verb`. The `path` row appears only when the record found no file, so that the console still names the notebook. The console adds an `entry` row last, through [`Renderer.parameters`](../../src/trail/cli/render.py#L111). [`Renderer.verb`](../../src/trail/cli/render.py#L254) returns the verb for the heading, and [`VERB_STYLES`](../../src/trail/cli/theme.py#L46) colors it. It has no entry for `attached`, `restarted` or `detached`, so these headings use the default `event` style. `closed` and `deactivated` of the map records have a style, so a kernel's end is not colored like a map's.
 
 #### What each record looks like
 
@@ -533,7 +533,7 @@ The rows follow the [`JupyterEvent` rows](../../src/trail/jupyter/event.py#L107)
 
 ```text
 0. KernelSessionEvent
-    src_path: a.ipynb
+    path: a.ipynb
     verb: attached
     kernel_name: python3
     kernel_id: K1
@@ -543,12 +543,12 @@ A restart gives one record for each notebook the kernel serves. A rename gives a
 
 ```text
 6. KernelSessionEvent
-    src_path: b.ipynb
+    path: b.ipynb
     verb: restarted
     kernel_name: python3
     kernel_id: K1
 7. KernelSessionEvent
-    src_path: renamed.ipynb
+    path: renamed.ipynb
     verb: restarted
     kernel_name: python3
     kernel_id: K1
@@ -584,7 +584,7 @@ A query can read the names in [`KernelSessionEvent.selectable`](../../src/trail/
 
 This section covers what the log keeps for a kernel record and how it is rebuilt. The writing and reading paths are shared with the other families ([Layer events](11-15-1-layer-event.md#storage-and-replay-tldr)).
 
-[`Event.to_record`](../../src/trail/event.py#L169) writes every dataclass field except the entry. `KernelSessionEvent` has none of its own. **Observed:** a stored record has these keys, in this order: `id`, `timestamp`, `is_accepted`, `schema_id`, `data`, `server`, `src_path`, `cls`, `entry`, `entry_type`. The `data` holds `verb`, `kernel_id`, `kernel_name`, `kernel_session` and `path`:
+[`Event.to_record`](../../src/trail/event.py#L169) writes every dataclass field except the entry. `KernelSessionEvent` has none of its own. **Observed:** a stored record has these keys, in this order: `id`, `timestamp`, `is_accepted`, `schema_id`, `data`, `server`, `path`, `cls`, `entry`, `entry_type`. The `data` holds `verb`, `kernel_id`, `kernel_name`, `kernel_session` and `path`:
 
 ```json
 {"verb": "restarted", "kernel_id": "K1", "kernel_name": "python3", "kernel_session": "S1", "path": "a.ipynb"}

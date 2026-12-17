@@ -98,7 +98,7 @@ class SourceEvent(JupyterEvent):
 
 ### Storage and replay ([Deep Dive](#storage-and-replay-tldr))
 
-Each record is one JSON line in the log. The line holds the message `data`, `schema_id`, `server`, [`src_path`](../../src/trail/jupyter/event.py#L58), the four links to the data files, and the record's `id` and `timestamp`. The `source_id`, `old`, `new` and the printed rows are computed from `data` when the record is read back. The links are stored because the server that found the path may be gone on replay. **Observed:** after reopening the project, every source record of a test run rebuilt to an equal record, with its links.
+Each record is one JSON line in the log. The line holds the message `data`, `schema_id`, `server`, [`path`](../../src/trail/jupyter/event.py#L58), the four links to the data files, and the record's `id` and `timestamp`. The `source_id`, `old`, `new` and the printed rows are computed from `data` when the record is read back. The links are stored because the server that found the path may be gone on replay. **Observed:** after reopening the project, every source record of a test run rebuilt to an equal record, with its links.
 
 ```python
 # trail/event.py
@@ -517,7 +517,7 @@ The link is set before the record is applied, so the stored record already holds
 
 ### The record classes ([TLDR](#the-record-classes-deep-dive))
 
-This section introduces the classes that hold a source record. [`Event`](../../src/trail/event.py#L59) is the base of every record in `trail.events`. [`JupyterEvent`](../../src/trail/jupyter/event.py#L36) is the base of the records made from JupyterGIS messages, and it holds `schema_id`, `data`, `server`, [`src_path`](../../src/trail/jupyter/event.py#L58) and `entry`. [Layer events](11-15-1-layer-event.md#the-record-classes-tldr) describes both.
+This section introduces the classes that hold a source record. [`Event`](../../src/trail/event.py#L59) is the base of every record in `trail.events`. [`JupyterEvent`](../../src/trail/jupyter/event.py#L36) is the base of the records made from JupyterGIS messages, and it holds `schema_id`, `data`, `server`, [`path`](../../src/trail/jupyter/event.py#L58) and `entry`. [Layer events](11-15-1-layer-event.md#the-record-classes-tldr) describes both.
 
 #### `Source` and `Inline`
 
@@ -625,7 +625,7 @@ def _repr_items(self) -> Iterator[tuple[str, object]]:
     )
 ```
 
-The rows follow the [`JupyterEvent` rows](../../src/trail/jupyter/event.py#L107): `id`, `timestamp`, `schema_id`, `server`, `src_path`, `verb` and `local`. [`resource_items`](../../src/trail/jupyter/event.py#L367) yields `resource_path` and `resource_id` for a tracked file, `resource_path` and `resource: untracked` for an untracked file inside the project, and nothing otherwise. With the prefix `previous_` it gives the rows of the file before an update. The console adds an `entry` row with the map's asset id last, through [`Renderer.parameters`](../../src/trail/cli/render.py#L111). [`Renderer.verb`](../../src/trail/cli/render.py#L254) returns the verb for the heading, and [`VERB_STYLES`](../../src/trail/cli/theme.py#L46) colors `added` like `created`, `updated` like `modified` and `removed` like `deleted`.
+The rows follow the [`JupyterEvent` rows](../../src/trail/jupyter/event.py#L107): `id`, `timestamp`, `schema_id`, `server`, `path`, `verb` and `local`. [`resource_items`](../../src/trail/jupyter/event.py#L367) yields `resource_path` and `resource_id` for a tracked file, `resource_path` and `resource: untracked` for an untracked file inside the project, and nothing otherwise. With the prefix `previous_` it gives the rows of the file before an update. The console adds an `entry` row with the map's asset id last, through [`Renderer.parameters`](../../src/trail/cli/render.py#L111). [`Renderer.verb`](../../src/trail/cli/render.py#L254) returns the verb for the heading, and [`VERB_STYLES`](../../src/trail/cli/theme.py#L46) colors `added` like `created`, `updated` like `modified` and `removed` like `deleted`.
 
 #### What each record looks like
 
@@ -635,7 +635,7 @@ A source added from a tracked file. Both resource rows appear:
 
 ```text
 0. SourceV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: added
     local: True
     source_id: S1
@@ -648,7 +648,7 @@ A source pointed at another file. The new file is linked as `resource_*`, and th
 
 ```text
 1. SourceV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: updated
     local: True
     source_id: S1
@@ -664,7 +664,7 @@ A removed source. `old` is the source that was removed, and its file is still li
 
 ```text
 2. SourceV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: removed
     local: True
     source_id: S1
@@ -677,13 +677,13 @@ A web address and embedded data have no file, so no resource rows. A change from
 
 ```text
 3. SourceV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: added
     local: True
     source_id: S1
     new: RasterSource https://tile.example.org/{z}/{x}/{y}.png
 4. SourceV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: added
     local: False
     source_id: S1
@@ -694,7 +694,7 @@ A file in the project that Trail does not track:
 
 ```text
 5. SourceV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: added
     local: True
     source_id: S1
@@ -707,7 +707,7 @@ A GeoPackage source prints its tables in parentheses after the path:
 
 ```text
 8. SourceV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: added
     local: True
     source_id: S1
@@ -739,11 +739,11 @@ A query can read the names in [`SourceEvent.selectable`](../../src/trail/jupyter
 
 This section covers what the log keeps for a source record and how it is rebuilt. The log is one JSON line per record in `events.jsonl`. The writing and reading paths are shared with the other families ([Layer events](11-15-1-layer-event.md#storage-and-replay-tldr)). This section covers what differs.
 
-[`Event.to_record`](../../src/trail/event.py#L169) writes every dataclass field except the entry, then the class name, then the entry's id and type. A `SourceEvent` has four fields of its own. **Observed:** a stored record has these keys, in this order: `id`, `timestamp`, `is_accepted`, `schema_id`, `data`, `server`, `src_path`, `resource_id`, `resource_path`, `previous_resource_id`, `previous_resource_path`, `cls`, `entry`, `entry_type`. The paths are absolute. The console shortens them when it prints.
+[`Event.to_record`](../../src/trail/event.py#L169) writes every dataclass field except the entry, then the class name, then the entry's id and type. A `SourceEvent` has four fields of its own. **Observed:** a stored record has these keys, in this order: `id`, `timestamp`, `is_accepted`, `schema_id`, `data`, `server`, `path`, `resource_id`, `resource_path`, `previous_resource_id`, `previous_resource_path`, `cls`, `entry`, `entry_type`. The paths are absolute. The console shortens them when it prints.
 
 | Stored | Computed from `data` on each access |
 |---|---|
-| `schema_id`, `data`, `server`, `src_path` | `verb`, [`is_local`](../../src/trail/jupyter/event.py#L98), `source_id`, `old`, `new`, `current`, `previous` |
+| `schema_id`, `data`, `server`, `path` | `verb`, [`is_local`](../../src/trail/jupyter/event.py#L98), `source_id`, `old`, `new`, `current`, `previous` |
 | `resource_id`, `resource_path`, `previous_resource_id`, `previous_resource_path` | every printed row except the resource rows |
 | `id`, `timestamp`, `is_accepted`, `cls`, `entry`, `entry_type` | |
 
