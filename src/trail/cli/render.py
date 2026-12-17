@@ -11,6 +11,7 @@ from prompt_toolkit.formatted_text import StyleAndTextTuples
 from trail import fmt
 from trail.cli.node import Node
 from trail.cli.theme import EMBLEM_GLYPHS, INDENT, VERB_STYLES
+from trail.details import Detailed
 from trail.event import (
     AddAssetEvent,
     AddDirEvent,
@@ -55,12 +56,12 @@ class Renderer(Node):
 
     def record(
         self,
-        item: fmt.Repr,
+        item: Detailed,
         position: int,
     ) -> list[StyleAndTextTuples]:
         """
         Returns the rows for an event or asset: a heading, then one line per field. Fields come from
-        the item's `_repr_items`, so a new field shows up here automatically.
+        the item's `details`, so a new field shows up here automatically.
 
         0. Asset
             id: 9b0c596b228d425bbefdce16a82fe3dd
@@ -84,7 +85,7 @@ class Renderer(Node):
 
     def heading(
         self,
-        item: fmt.Repr,
+        item: Detailed,
         position: int,
     ) -> StyleAndTextTuples:
         """
@@ -98,7 +99,7 @@ class Renderer(Node):
         ]
         return out
 
-    def style(self, item: fmt.Repr) -> str:
+    def style(self, item: Detailed) -> str:
         """
         Returns the style class for a heading. Events are coloured by their verb, or
         `class:event` if the verb has no style. Assets use `class:kind`.
@@ -107,12 +108,15 @@ class Renderer(Node):
             return VERB_STYLES.get(self.verb(item), "class:event")
         return "class:kind"
 
-    def parameters(self, item: fmt.Repr) -> Iterator[tuple[str, str]]:
+    def parameters(self, item: Detailed) -> Iterator[tuple[str, str]]:
         """
         Yields each field's name and display value. For an event, the id of the asset or the
         Dir it was recorded against comes last.
         """
-        for name, value in item._repr_items():
+        for name, value in item.details():
+            # an empty list, such as a Dir without scopes, is left out
+            if value == []:
+                continue
             yield name, self.value(name, value)
         # the repr leaves the resource out, but the stored record keeps it, and that id is the
         # identity the whole project turns on, so the feed states it last
@@ -138,11 +142,11 @@ class Renderer(Node):
     ) -> str:
         """
         Returns a field value as text. Path fields go through `display`. Other values use
-        `fmt.bare`.
+        `fmt.flat`, so a list is shown on one line.
         """
         if name.endswith("path"):
             value = self.display(value)
-        return fmt.bare(value)
+        return fmt.flat(value)
 
     def emblem(self) -> list[str]:
         """

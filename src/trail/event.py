@@ -16,6 +16,7 @@ from uuid import uuid4
 from trail import fmt
 from trail.asset import Asset, DirAsset
 from trail.collection import Collection
+from trail.details import Detailed
 from trail.node import Node
 from trail.util import normalize_id
 
@@ -56,8 +57,10 @@ class Get:
 
 
 @dataclass(kw_only=True, slots=True, repr=False)
-class Event:
+class Event(Detailed):
     classes: ClassVar[dict[str, type[Event]]] = {}
+    # an event shows on one line, as Name(a=b, ...)
+    layout: ClassVar[str] = 'inline'
 
     entry: Entry | None = field(default=None, init=False, repr=False)
     id: str = field(default_factory=lambda: uuid4().hex, repr=True)
@@ -67,7 +70,7 @@ class Event:
     def __post_init__(self) -> None:
         self.id = normalize_id(self.id)
 
-    def _repr_items(self) -> Iterator[tuple[str, object]]:
+    def details(self) -> Iterator[tuple[str, object]]:
         """Yields the fields a repr shows. Every datetime is shown as a clock time."""
         for event_field in fields(self):
             if not event_field.repr:
@@ -87,10 +90,6 @@ class Event:
     @property
     def get(self) -> Self | Get:
         return Get(self)
-
-    def __repr__(self) -> str:
-        attributes = ", ".join(f"{name}={value}" for name, value in self._repr_items())
-        return f"{type(self).__name__}({attributes})"
 
     def apply(
         self,
@@ -510,9 +509,9 @@ class DirectoryAccessEvent(WatchdogEvent):
         if isinstance(self.started, str):
             self.started = datetime.fromisoformat(self.started)
 
-    def _repr_items(self) -> Iterator[tuple[str, object]]:
+    def details(self) -> Iterator[tuple[str, object]]:
         """Yields the fields a repr shows, with the counts on one line and zeros left out."""
-        for name, value in WatchdogEvent._repr_items(self):
+        for name, value in WatchdogEvent.details(self):
             if name == "count":
                 value = ", ".join(
                     f"{op} {value[op]}"

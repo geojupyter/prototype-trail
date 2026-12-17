@@ -17,6 +17,7 @@ from tornado.httpclient import HTTPClientError, HTTPRequest
 from tornado.websocket import websocket_connect
 
 from trail import fmt
+from trail.details import Detailed
 from trail.jupyter.message import Message, Messages, SkipReason
 
 if TYPE_CHECKING:
@@ -244,7 +245,7 @@ class Counts:
 
 
 @dataclass(eq=False, kw_only=True, repr=False)
-class Server:
+class Server(Detailed):
     """One Jupyter server and the state of its event feed subscription."""
 
     # collection that holds this server
@@ -432,7 +433,7 @@ class Server:
             delay = min(delay * 2, self.ceiling)
         self.fail('stopped')
 
-    def _repr_items(self) -> Iterator[tuple[str, object]]:
+    def details(self) -> Iterator[tuple[str, object]]:
         """Report server status and counts without exposing the token."""
         yield 'number', self.number
         yield 'state', self.state
@@ -441,13 +442,6 @@ class Server:
         yield 'counts', self.counts
         if self.last_error:
             yield 'last_error', self.last_error
-
-    def __repr__(self) -> str:
-        """Show the server connection state and message counts."""
-        out = fmt.items(type(self).__name__, [self])
-        return out
-
-
 class Servers(Mapping[str, Server]):
     """The Jupyter servers of one session, by normalized URL."""
 

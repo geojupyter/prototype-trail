@@ -1,18 +1,17 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from trail.details import Detailed
 
 # the units a byte count is worded in, each 1024 of the one before it
 SIZE_UNITS: Final[tuple[str, ...]] = ('KiB', 'MiB', 'GiB', 'TiB')
 # what a stat reports for a resource that has gone since it was tracked
 MISSING: Final = '<missing>'
-
-
-class Repr(Protocol):
-    def _repr_items(self) -> Iterator[tuple[str, object]]: ...
 
 
 def st_size(size: int) -> str:
@@ -66,6 +65,46 @@ def bare(value: object) -> str:
     if not value or value != value.strip() or not value.isprintable():
         return repr(value)
     return value
+
+
+def flat(value: object) -> str:
+    """A field as text on one line. A list is shown as its items joined by commas."""
+    if isinstance(value, list):
+        out = ', '.join(
+            bare(item)
+            for item in value
+        )
+        return out
+    out = bare(value)
+    return out
+
+
+def block(
+        name: str,
+        details: Iterable[tuple[str, object]],
+) -> str:
+    """The name, then one detail per line. A list is bracketed with one item per line."""
+    lines = [name]
+    for key, value in details:
+        if isinstance(value, list):
+            lines.extend(bracketed(key, value, len(value)))
+        else:
+            lines.append(f'    {key}: {bare(value)}')
+    out = '\n'.join(lines)
+    return out
+
+
+def inline(
+        name: str,
+        details: Iterable[tuple[str, object]],
+) -> str:
+    """The name with the details as keyword arguments on one line."""
+    attributes = ', '.join(
+        f'{key}={value}'
+        for key, value in details
+    )
+    out = f'{name}({attributes})'
+    return out
 
 
 def plural(
@@ -177,15 +216,20 @@ def asset(
 
 def items(
         name: str,
-        records: Iterable[Repr],
+        records: Iterable[Detailed],
 ) -> str:
-    """Multi-line repr for a collection, expanding each item's fields onto its own line."""
+    """Multi-line repr for a collection. Each item is numbered and shown as a `block`."""
     records = list(records)
     rows = [f'{name} ({len(records)})']
     for position, record in enumerate(records):
-        rows.append(f'    {position}. {type(record).__name__}')
-        rows.extend(
-            f'        {key}: {bare(value)}'
-            for key, value in record._repr_items()
+        head, *body = (
+            block(type(record).__name__, record.details())
+            .splitlines()
         )
-    return '\n'.join(rows)
+        rows.append(f'    {position}. {head}')
+        rows.extend(
+            f'    {line}'
+            for line in body
+        )
+    out = '\n'.join(rows)
+    return out

@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
-from trail import fmt
 from trail.asset import DirAsset
 from trail.entry import Entry, EntryCollection
 from trail.event import AddDirEvent, RemoveDirEvent
@@ -42,27 +41,11 @@ class Dir(Entry):
     if TYPE_CHECKING:
         _parent: Dirs = field(init=False, repr=False)
 
-    def _repr_items(self) -> Iterator[tuple[str, object]]:
-        """
-        Yields the fields a record in the feed shows. The scopes are listed on one line,
-        relative to the Dir.
-        """
-        yield from super()._repr_items()
+    def details(self) -> Iterator[tuple[str, object]]:
+        """Yields the id, the path, whether the Dir is a root, and its scopes relative to it."""
+        yield from super().details()
         yield 'root', self.root
-        if self.scopes:
-            yield 'scopes', ', '.join(self.scopes.relative)
-
-    def __repr__(self) -> str:
-        """Shows the id, the path, whether the Dir is a root, and its scopes relative to it."""
-        lines = [
-            type(self).__name__,
-            f'    id: {fmt.bare(self.id)}',
-            f'    path: {fmt.bare(str(self.path))}',
-            f'    root: {self.root!r}',
-        ]
-        rendered = fmt.bracketed('scopes', self.scopes.relative, len(self.scopes))
-        lines.extend(rendered)
-        return '\n'.join(lines)
+        yield 'scopes', list(self.scopes.relative)
 
     @property
     def is_recursive(self) -> bool:

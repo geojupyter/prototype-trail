@@ -45,12 +45,12 @@ class Asset(Entry):
     if TYPE_CHECKING:
         _parent: Assets = field(init=False, repr=False)
 
-    def _repr_items(self) -> Iterator[tuple[str, object]]:
+    def details(self) -> Iterator[tuple[str, object]]:
         """
         Yields the fields a repr shows. Size and mtime are read from the filesystem. A directory
         asset also shows how many files it holds.
         """
-        yield from super()._repr_items()
+        yield from super().details()
         # stat'd on access rather than stored, so a resource that has gone says so rather than
         # raising out of a repr
         try:

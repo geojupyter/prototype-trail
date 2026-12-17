@@ -13,6 +13,7 @@ from uuid import uuid4
 from trail import fmt
 from trail.asset import Asset
 from trail.collection import Collection
+from trail.details import Detailed
 from trail.jupyter.event import JupyterEvent
 
 if TYPE_CHECKING:
@@ -45,7 +46,7 @@ class SkipReason(StrEnum):
 
 
 @dataclass(kw_only=True, slots=True, repr=False)
-class Message:
+class Message(Detailed):
     """One message from a server's feed, with what became of it."""
 
     # arrival number on the server, unchanged when older messages drop
@@ -108,7 +109,7 @@ class Message:
         )
         return out
 
-    def _repr_items(self) -> Iterator[tuple[str, object]]:
+    def details(self) -> Iterator[tuple[str, object]]:
         """Yield message details without the raw payload."""
         names = (
             'number', 'timestamp', 'server', 'schema', 'src_path',
@@ -127,11 +128,6 @@ class Message:
                     and value != ''
             ):
                 yield name, value
-
-    def __repr__(self) -> str:
-        """Show the message details and what became of it."""
-        out = fmt.items(type(self).__name__, [self])
-        return out
 
     def record(self) -> None:
         """

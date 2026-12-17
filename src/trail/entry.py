@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Self, overload
 from uuid import uuid4
 
-from trail import fmt
 from trail.collection import Collection
+from trail.details import Detailed
 from trail.node import Node
 from trail.util import PathLike, normalize_id
 
@@ -21,7 +21,7 @@ EntryKey = PathLike
 
 
 @dataclass(kw_only=True, eq=False, repr=False)
-class Entry(Node):
+class Entry(Node, Detailed):
     """
     Anything the log holds an ID for: a file or directory asset, or a Dir. It belongs to one
     collection, `trail.assets` or `trail.dirs`.
@@ -44,19 +44,10 @@ class Entry(Node):
         self.id = normalize_id(self.id)
         self.path = Path(self.path).expanduser().resolve()
 
-    def _repr_items(self) -> Iterator[tuple[str, object]]:
+    def details(self) -> Iterator[tuple[str, object]]:
         """Yields the fields a repr shows, starting with the id and the path."""
         yield 'id', self.id
         yield 'path', str(self.path)
-
-    def __repr__(self) -> str:
-        """Shows the class name, then each field on its own line."""
-        lines = [type(self).__name__]
-        lines.extend(
-            f'    {name}: {fmt.bare(value)}'
-            for name, value in self._repr_items()
-        )
-        return '\n'.join(lines)
 
     @property
     def name(self) -> str:

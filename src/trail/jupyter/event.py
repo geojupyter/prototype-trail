@@ -83,9 +83,9 @@ class JupyterEvent(Event):
         out = self.data.get('verb', '')
         return out
 
-    def _repr_items(self) -> Iterator[tuple[str, object]]:
+    def details(self) -> Iterator[tuple[str, object]]:
         """Include the schema and the feed action when known."""
-        yield from Event._repr_items(self)
+        yield from Event.details(self)
         if self.schema:
             yield 'schema', self.schema
         if self.verb:

@@ -172,11 +172,13 @@ class Inspector(FormattedTextControl):
             self.row = 0
         style = VERB_STYLES.get(Renderer.verb(event), 'class:event')
         out: StyleAndTextTuples = [(style, type(event).__name__)]
-        for name, value in event._repr_items():
+        for name, value in event.details():
+            if value == []:
+                continue
             out.extend([
                 ('', '\n'),
                 ('class:parameter', f'{INDENT}{name}: '),
-                ('', fmt.bare(value)),
+                ('', fmt.flat(value)),
             ])
         return out
 
