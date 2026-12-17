@@ -218,7 +218,7 @@ class TestDirAssets:
             assert isinstance(removal, RemoveAssetEvent)
             assert removal.entry is part
             assert isinstance(addition, AddAssetEvent)
-            assert addition.src_path == str(table)
+            assert addition.path == str(table)
 
     def test_the_project_directory_cannot_be_tracked_whole(self) -> None:
         with self.workspace() as root:

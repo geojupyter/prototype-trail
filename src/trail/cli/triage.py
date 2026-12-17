@@ -127,7 +127,7 @@ class Pane(FormattedTextControl):
                 style = 'class:triage.selection'
                 if self.triage.focused is self:
                     style += '.active'
-            path = event.get.src_path or ''
+            path = event.get.path or ''
             name = Path(path).name
             label = f'{self.triage.order[identifier]}. {Renderer.verb(event)} {name}'
             label = ' '.join(label.splitlines())

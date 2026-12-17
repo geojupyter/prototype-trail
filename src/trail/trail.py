@@ -230,12 +230,12 @@ class Trail(Node):
             0. AddDirEvent
                 id: 55d70cabf19f44b286114704794b1805
                 timestamp: 02:48:26.945
-                src_path: /tmp/tmpp_bl05lq/data
+                path: /tmp/tmpp_bl05lq/data
                 rule: data/*.png
             1. AddAssetEvent
                 id: f9b785f599e641ad8781eb615898eeef
                 timestamp: 02:48:26.945
-                src_path: /tmp/tmpp_bl05lq/new.csv
+                path: /tmp/tmpp_bl05lq/new.csv
                 rule: *.csv
                 st_size: 17 B
                 st_mtime: 2026-10-06 19:48:26

@@ -86,7 +86,7 @@ def test_new_matching_map_is_registered_before_its_event(
     assert isinstance(trail.events.select[-2], AddAssetEvent)
     event = trail.events[message.event.id]
     assert event.entry is trail.assets[path]
-    assert event.src_path == str(path)
+    assert event.path == str(path)
 
 
 def test_subject_follows_a_renamed_asset_and_not_a_replacement(

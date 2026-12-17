@@ -271,7 +271,7 @@ class Dirs(EntryCollection[Dir]):
         """Hold a Dir and log an AddDirEvent for it."""
         trail = self._trail
         event = AddDirEvent(
-            src_path=str(directory.path),
+            path=str(directory.path),
             rule=self._rule(directory.path),
         )
         event.entry = directory
@@ -281,7 +281,7 @@ class Dirs(EntryCollection[Dir]):
     def _remove(self, directory: Dir) -> None:
         """Let go of a Dir and log a RemoveDirEvent for it."""
         trail = self._trail
-        event = RemoveDirEvent(src_path=str(directory.path))
+        event = RemoveDirEvent(path=str(directory.path))
         event.apply(trail)
         trail.events.append(event)
 

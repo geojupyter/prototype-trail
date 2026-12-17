@@ -262,7 +262,7 @@ class Message:
         fields = dict(
             data=data,
             server=server.json.url,
-            src_path=self.src_path,
+            path=self.src_path,
             timestamp=self.timestamp,
         )
         if event_cls is None:

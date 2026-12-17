@@ -161,7 +161,7 @@ class Console(Node):
         directly.
 
         e<TAB>             events, exit
-        events src<TAB>    src_path=
+        events pat<TAB>    path=
         """
         return CommandCompleter(self)
 
@@ -446,7 +446,7 @@ class Run(Node):
         13. AddAssetEvent
             id: 815694f873604da5b63cd4c65900ccf4
             timestamp: 19:32:48.068
-            src_path: /home/user/Downloads/asset.txt
+            path: /home/user/Downloads/asset.txt
         """
         if self._console.active_triage is not None:
             return False

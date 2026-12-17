@@ -396,7 +396,7 @@ class Assets(EntryCollection[Asset]):
                 fresh = made[path]
                 if isinstance(fresh, DirAsset):
                     assets._absorb(fresh)
-                event = AddAssetEvent(src_path=str(path), rule=rule)
+                event = AddAssetEvent(path=str(path), rule=rule)
                 asset = event.apply(trail)
                 trail.events.append(event)
                 # a directory asset is never a Dir, so a Dir at its path goes

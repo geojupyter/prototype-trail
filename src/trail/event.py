@@ -34,9 +34,9 @@ class Get:
     """
     Attribute access that does not raise.
 
-    event.src_path -> raises AttributeError
-    getattr(event, 'src_path', None) -> returns None, but verbose and string literal
-    event.get.src_path -> returns None, but concise and attribute access
+    event.path -> raises AttributeError
+    getattr(event, 'path', None) -> returns None, but verbose and string literal
+    event.get.path -> returns None, but concise and attribute access
     """
     __slots__ = ("_parent",)
 
@@ -202,13 +202,13 @@ class AddAssetEvent(Event):
         0. AddAssetEvent
             id: f9b785f599e641ad8781eb615898eeef
             timestamp: 02:48:26.945
-            src_path: /tmp/tmpp_bl05lq/new.csv
+            path: /tmp/tmpp_bl05lq/new.csv
             rule: *.csv
             st_size: 17 B
             st_mtime: 2026-10-06 19:48:26
     """
 
-    src_path: str
+    path: str
     rule: str | None = None
     st_size: int | None = field(default=None, init=False)
     st_mtime: float | None = field(default=None, init=False)
@@ -222,15 +222,15 @@ class AddAssetEvent(Event):
         replay: bool = False,
     ) -> Asset:
         """
-        Track the asset at `src_path` and return it. Unless this is a replay, its size and
+        Track the asset at `path` and return it. Unless this is a replay, its size and
         mtime are recorded as the baseline. The path leaves `trail.entries.untracked`.
         """
         if replay:
             asset = self.entry
         else:
-            asset = trail.assets.get(self.src_path)
+            asset = trail.assets.get(self.path)
         if asset is None:
-            asset = Asset.from_path(self.src_path, trail=trail)
+            asset = Asset.from_path(self.path, trail=trail)
         self.entry = asset
 
         asset._register()
@@ -266,10 +266,10 @@ class RemoveAssetEvent(Event):
         0. RemoveAssetEvent
             id: 730d5f59b035476e85cc1848e9b0f984
             timestamp: 06:39:38.089
-            src_path: /tmp/tmpp_bl05lq/later.csv
+            path: /tmp/tmpp_bl05lq/later.csv
     """
 
-    src_path: str
+    path: str
     entry: Asset | None = field(default=None, init=False, repr=False)
 
     def apply(
@@ -279,13 +279,13 @@ class RemoveAssetEvent(Event):
         replay: bool = False,
     ) -> Asset | None:
         """
-        Untrack the asset at `src_path` and return it. Returns None if nothing is tracked
+        Untrack the asset at `path` and return it. Returns None if nothing is tracked
         there.
         """
         if replay:
             asset = self.entry
         else:
-            asset = trail.assets.get(self.src_path)
+            asset = trail.assets.get(self.path)
         if asset is None:
             return None
         self.entry = asset
@@ -306,11 +306,11 @@ class AddDirEvent(Event):
         0. AddDirEvent
             id: 8e6ec01dffaa4fb9871f91f882164169
             timestamp: 02:48:26.945
-            src_path: /tmp/tmpp_bl05lq
+            path: /tmp/tmpp_bl05lq
             rule: ./
     """
 
-    src_path: str
+    path: str
     rule: str | None = None
     entry: Dir | None = field(default=None, init=False, repr=False)
 
@@ -344,10 +344,10 @@ class RemoveDirEvent(Event):
         0. RemoveDirEvent
             id: cf4ed22269d046fdb6bdd96dae49580a
             timestamp: 02:48:26.947
-            src_path: /tmp/tmpp_bl05lq/raw
+            path: /tmp/tmpp_bl05lq/raw
     """
 
-    src_path: str
+    path: str
     entry: Dir | None = field(default=None, init=False, repr=False)
 
     def apply(
@@ -356,11 +356,11 @@ class RemoveDirEvent(Event):
         *,
         replay: bool = False,
     ) -> Dir | None:
-        """Let go of the Dir at `src_path` and return it. Returns None if there is none."""
+        """Let go of the Dir at `path` and return it. Returns None if there is none."""
         if replay:
             directory = self.entry
         else:
-            directory = trail.dirs.get(self.src_path)
+            directory = trail.dirs.get(self.path)
         if directory is None:
             return None
         self.entry = directory
@@ -390,6 +390,12 @@ class WatchdogEvent(Event):
     is_directory: bool = field(default=False, repr=False)
     is_synthetic: bool = field(default=False, repr=False)
     entry: Entry | None = field(default=None, init=False, repr=False)
+
+    @property
+    def path(self) -> str:
+        """Same as `src_path`, so `path` selects any event's file."""
+        out = self.src_path
+        return out
 
     def apply(
         self,
@@ -603,7 +609,11 @@ class JSONL(Node):
         from trail.dir import Dir
 
         trail = self._trail
-        path = Path(record["src_path"])
+        # a watchdog record keeps watchdog's name for its path
+        if "src_path" in record:
+            path = Path(record["src_path"])
+        else:
+            path = Path(record["path"])
         if (
             record.get('entry_type') == 'Dir'
             or record['cls'] in (AddDirEvent.__name__, RemoveDirEvent.__name__)
@@ -798,12 +808,12 @@ class Events(Collection[str, Event]):
         0. AddDirEvent
             id: 55d70cabf19f44b286114704794b1805
             timestamp: 02:48:26.945
-            src_path: /tmp/tmpp_bl05lq/data
+            path: /tmp/tmpp_bl05lq/data
             rule: data/*.png
         1. AddAssetEvent
             id: f9b785f599e641ad8781eb615898eeef
             timestamp: 02:48:26.945
-            src_path: /tmp/tmpp_bl05lq/new.csv
+            path: /tmp/tmpp_bl05lq/new.csv
             rule: *.csv
             st_size: 17 B
             st_mtime: 2026-10-06 19:48:26

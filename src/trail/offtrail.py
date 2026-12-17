@@ -117,7 +117,7 @@ class OffTrail(Rules):
             asset = trail.assets.get(path)
             if asset is None:
                 continue
-            event = RemoveAssetEvent(src_path=str(path))
+            event = RemoveAssetEvent(path=str(path))
             result = event.apply(trail)
             if result is not None:
                 trail.events.append(event)

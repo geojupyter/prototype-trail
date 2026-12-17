@@ -32,7 +32,7 @@ class TestDirs:
     @staticmethod
     def kinds(events: list[Event]) -> list[tuple[str, str]]:
         return [
-            (type(event).__name__, Path(event.src_path).name)
+            (type(event).__name__, Path(event.path).name)
             for event in events
             if isinstance(event, (AddDirEvent, RemoveDirEvent))
         ]
@@ -218,7 +218,7 @@ class TestDirs:
                 await trail.watchdog.session.stop()
                 assert nested not in trail.dirs
                 assert not any(
-                    event.src_path == str(nested)
+                    event.path == str(nested)
                     for event in trail.events
                 )
 

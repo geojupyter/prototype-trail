@@ -46,7 +46,7 @@ NOTES: Final = dedent(
     terminal's own and work as they do anywhere else
     a listing reads what follows it as a selection: every term names its field, terms
     side by side all have to hold, 'or' takes either side, and a slice cuts what the terms
-    before it left, so 'events (src_path=a.csv or src_path=b.csv) -5:' is the last five
+    before it left, so 'events (path=a.csv or path=b.csv) -5:' is the last five
     records of either file
     'feed cls=WatchdogEvent or cls=DirectoryAccessEvent' filters new live output with the same
     selection syntax; each 'feed' replaces the filter, and 'feed' alone shows all events

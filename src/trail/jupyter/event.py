@@ -41,7 +41,7 @@ class JupyterEvent(Event):
     # URL of the reporting Jupyter server
     server: str = ''
     # absolute path of the file the event concerns, or empty if unresolved
-    src_path: str = ''
+    path: str = ''
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Register the subclass by schema and reject duplicate registrations."""

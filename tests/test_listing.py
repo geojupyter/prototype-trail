@@ -85,8 +85,8 @@ class TestListing:
 
     def test_a_path_filter_takes_either_way_of_writing_it(self) -> None:
         with self.session() as console:
-            absolute = self.run(console, f"events src_path={console.root / 'b.csv'}")
-            relative = self.run(console, "events src_path=b.csv")
+            absolute = self.run(console, f"events path={console.root / 'b.csv'}")
+            relative = self.run(console, "events path=b.csv")
             assert self.positions(absolute) == self.positions(relative) == [1]
 
     def test_every_term_names_its_field(self) -> None:
@@ -169,15 +169,15 @@ class TestListing:
             # three records name a.csv, once it has been let go of and taken back
             self.run(console, "offtrail a.csv")
             self.run(console, "ontrail a.csv")
-            assert self.positions(self.run(console, "events src_path=a.csv")) == [0, 4, 5]
-            assert self.positions(self.run(console, "events src_path=a.csv -2:")) == [4, 5]
-            assert self.positions(self.run(console, "events -5: src_path=b.csv")) == [1]
-            assert "nothing matched" in self.run(console, "events -4: src_path=b.csv")
+            assert self.positions(self.run(console, "events path=a.csv")) == [0, 4, 5]
+            assert self.positions(self.run(console, "events path=a.csv -2:")) == [4, 5]
+            assert self.positions(self.run(console, "events -5: path=b.csv")) == [1]
+            assert "nothing matched" in self.run(console, "events -4: path=b.csv")
             # the position stays the one the collection addresses, not the one among the results
-            grouped = self.run(console, "events (src_path=a.csv or src_path=b.csv) -3:")
+            grouped = self.run(console, "events (path=a.csv or path=b.csv) -3:")
             assert self.positions(grouped) == [1, 4, 5]
             # ungrouped, the slice binds to the side of the `or` it was written on
-            ungrouped = self.run(console, "events src_path=b.csv or src_path=a.csv -1:")
+            ungrouped = self.run(console, "events path=b.csv or path=a.csv -1:")
             assert self.positions(ungrouped) == [1, 5]
 
     def test_slices_cut_in_the_order_they_were_written(self) -> None:
@@ -189,10 +189,10 @@ class TestListing:
         with self.session() as console:
             (console.root / "d (e).csv").write_text("d\n", encoding="utf-8")
             self.run(console, "ontrail 'd (e).csv'")
-            assert self.positions(self.run(console, "events src_path='d (e).csv'")) == [4]
-            assert self.positions(self.run(console, 'events "src_path=d (e).csv"')) == [4]
-            assert self.positions(self.run(console, "events (src_path='d (e).csv')")) == [4]
-            either = self.run(console, "events (src_path='d (e).csv' or src_path=a.csv)")
+            assert self.positions(self.run(console, "events path='d (e).csv'")) == [4]
+            assert self.positions(self.run(console, 'events "path=d (e).csv"')) == [4]
+            assert self.positions(self.run(console, "events (path='d (e).csv')")) == [4]
+            either = self.run(console, "events (path='d (e).csv' or path=a.csv)")
             assert self.positions(either) == [0, 4]
 
     def test_without_a_slice_only_the_default_is_shown(self) -> None:
@@ -201,16 +201,16 @@ class TestListing:
             written = self.run(console, "events")
             assert "events (2 of 4)" in written
             assert self.positions(written) == [2, 3]
-            assert self.positions(self.run(console, "events not src_path=a.csv")) == [2, 3]
+            assert self.positions(self.run(console, "events not path=a.csv")) == [2, 3]
             # any slice says how many, so the default steps aside
             assert self.positions(self.run(console, "events :3")) == [0, 1, 2]
 
     def test_a_malformed_expression_is_reported_rather_than_raised(self) -> None:
         with self.session() as console:
             assert "events: 'nowhere' is not a comparison" in self.run(console, "events nowhere")
-            assert "events: unclosed '('" in self.run(console, "events (src_path=a.csv")
+            assert "events: unclosed '('" in self.run(console, "events (path=a.csv")
             assert "only by = and !=" in self.run(console, "events cls<Event")
-            assert "No closing quotation" in self.run(console, "events src_path='a.csv")
+            assert "No closing quotation" in self.run(console, "events path='a.csv")
             assert "unbalanced quotes" in self.run(console, "ontrail 'a.csv")
             # a field no record holds is held by none of them, rather than refused
             assert "nothing matched" in self.run(console, "events bogus=1")

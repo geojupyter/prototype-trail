@@ -44,10 +44,10 @@ class Select[T: Selectable[Any], V](Node):
     Picks records out of the collection it hangs off. Returns a copy of that collection with the
     same parent and only the picked records.
 
-        events.select('src_path=/path/to/file.csv')
+        events.select('path=/path/to/file.csv')
         events.select('id=8a43da699bf242e7976e7bb74df81d0f or id=c2152a8b8f31416abbfe7106fce8cb6c')
         events.select('st_size<1024 and not event_type=opened')
-        events.select('(src_path=/path/to/a.csv or src_path=/path/to/b.csv) -5:')
+        events.select('(path=/path/to/a.csv or path=/path/to/b.csv) -5:')
         events.select('cls=WatchdogEvent event_type=opened')
 
     Every term names its field. The value is read as the type the record holds in that field. A
@@ -58,8 +58,8 @@ class Select[T: Selectable[Any], V](Node):
     A slice is a term like any other. Under `and`, each term selects from what the one before it
     left, so the order matters:
 
-        events.select('src_path=/path/to/a.csv -5:')    the last five of that file's records
-        events.select('-5: src_path=/path/to/a.csv')    those of the last five that are that file's
+        events.select('path=/path/to/a.csv -5:')    the last five of that file's records
+        events.select('-5: path=/path/to/a.csv')    those of the last five that are that file's
 
     Indexed by position, it returns the record there, or a copy holding a slice of the records.
 

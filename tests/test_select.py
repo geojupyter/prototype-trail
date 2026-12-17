@@ -75,7 +75,7 @@ class TestSelect:
             assert self.positions(trail, events.select(f"id={event.id}")) == [1]
             # the asset is held by reference, and compares by its id
             assert self.positions(trail, events.select(f"entry={first.id}")) == [0, 3]
-            assert self.positions(trail, events.select(f"src_path={root / 'a.csv'}")) == [0, 3, 4]
+            assert self.positions(trail, events.select(f"path={root / 'a.csv'}")) == [0, 3, 4]
             # an id matches whole, not by prefix
             assert not events.select(f"id={event.id[:8]}")
             with pytest.raises(ValueError, match="not a comparison"):
@@ -87,11 +87,11 @@ class TestSelect:
             spaced.write_text("x", encoding="utf-8")
             trail.ontrail(spaced)
             events = trail.events
-            assert self.positions(trail, events.select(f"src_path='{spaced}'")) == [5]
-            assert self.positions(trail, events.select(f'"src_path={spaced}"')) == [5]
+            assert self.positions(trail, events.select(f"path='{spaced}'")) == [5]
+            assert self.positions(trail, events.select(f'"path={spaced}"')) == [5]
             multiline = f"""
-                src_path={root / "b.csv"}
-                or src_path={root / "c.csv"}
+                path={root / "b.csv"}
+                or path={root / "c.csv"}
             """
             assert self.positions(trail, events.select(multiline)) == [1, 2]
 
@@ -100,7 +100,7 @@ class TestSelect:
             events = trail.events
             a = root / "a.csv"
             b = root / "b.csv"
-            either = events.select(f"src_path={a} or src_path={b}")
+            either = events.select(f"path={a} or path={b}")
             assert self.positions(trail, either) == [0, 1, 3, 4]
             first = events.select[0].id
             last = events.select[4].id
@@ -112,10 +112,10 @@ class TestSelect:
             a = root / "a.csv"
             b = root / "b.csv"
             last = events.select[4].id
-            assert self.positions(trail, events.select(f"not src_path={a}")) == [1, 2]
-            neither = events.select(f"not (src_path={a} or src_path={b})")
+            assert self.positions(trail, events.select(f"not path={a}")) == [1, 2]
+            neither = events.select(f"not (path={a} or path={b})")
             assert self.positions(trail, neither) == [2]
-            written = events.select(f"src_path={a} and not id={last}")
+            written = events.select(f"path={a} and not id={last}")
             assert self.positions(trail, written) == [0, 3]
             assert self.positions(trail, events.select("((-1:))")) == [4]
 
@@ -125,11 +125,11 @@ class TestSelect:
             a = root / "a.csv"
             b = root / "b.csv"
             c = root / "c.csv"
-            ungrouped = events.select(f"src_path={b} or src_path={a} -1:")
+            ungrouped = events.select(f"path={b} or path={a} -1:")
             assert self.positions(trail, ungrouped) == [1, 4]
-            grouped = events.select(f"(src_path={b} or src_path={a}) -1:")
+            grouped = events.select(f"(path={b} or path={a}) -1:")
             assert self.positions(trail, grouped) == [4]
-            juxtaposed = events.select(f"src_path={b} or src_path={c} src_path={a}")
+            juxtaposed = events.select(f"path={b} or path={c} path={a}")
             assert self.positions(trail, juxtaposed) == [1]
 
     def test_terms_side_by_side_chain_in_the_order_written(self) -> None:
@@ -137,27 +137,27 @@ class TestSelect:
             events = trail.events
             a = root / "a.csv"
             b = root / "b.csv"
-            both = f"(src_path={a} or src_path={b})"
+            both = f"(path={a} or path={b})"
             assert self.positions(trail, events.select(f"{both} -2:")) == [3, 4]
-            assert self.positions(trail, events.select(f"-4: src_path={b}")) == [1]
-            assert not events.select(f"-3: src_path={b}")
+            assert self.positions(trail, events.select(f"-4: path={b}")) == [1]
+            assert not events.select(f"-3: path={b}")
             assert self.positions(trail, events.select("not -2:")) == [0, 1, 2]
             identifier = events.select[4].id
-            assert self.positions(trail, events.select(f"id={identifier} src_path={a}")) == [4]
-            assert not events.select(f"id={identifier} and src_path={b}")
+            assert self.positions(trail, events.select(f"id={identifier} path={a}")) == [4]
+            assert not events.select(f"id={identifier} and path={b}")
 
     def test_a_malformed_expression_says_where(self) -> None:
         with self.session() as (trail, root):
             events = trail.events
             a = root / "a.csv"
             with pytest.raises(ValueError, match="unclosed"):
-                events.select(f"(src_path={a}")
+                events.select(f"(path={a}")
             with pytest.raises(ValueError, match="unmatched"):
-                events.select(f"src_path={a})")
+                events.select(f"path={a})")
             with pytest.raises(ValueError, match="ends where a term should be"):
-                events.select(f"src_path={a} or")
+                events.select(f"path={a} or")
             with pytest.raises(ValueError, match="expected a term"):
-                events.select(f"or src_path={a}")
+                events.select(f"or path={a}")
             with pytest.raises(ValueError, match="not a comparison"):
                 events.select("nowhere")
 
@@ -168,7 +168,7 @@ class TestSelect:
             assert self.positions(trail, events.select("st_size>=10")) == [1, 2]
             assert self.positions(trail, events.select("st_size<10")) == [0, 4]
             assert self.positions(trail, events.select("is_directory=false")) == [0, 1, 2, 4]
-            assert self.positions(trail, events.select(f"src_path!={root / 'a.csv'}")) == [1, 2]
+            assert self.positions(trail, events.select(f"path!={root / 'a.csv'}")) == [1, 2]
             # `!=` negates `=`, so an event without the field is kept
             assert self.positions(trail, events.select("event_type!=opened")) == [0, 1, 2, 3, 4]
             with pytest.raises(ValueError):

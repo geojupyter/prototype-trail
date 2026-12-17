@@ -230,8 +230,8 @@ class Listing(Command):
 
         events                                    the last `default` records
         events :5    -5:    2:7                   a slice, counted the way Python counts
-        events src_path=a.csv -5:                 the last five of that file's records
-        events src_path=a.csv or src_path=b.csv   either file's records
+        events path=a.csv -5:                 the last five of that file's records
+        events path=a.csv or path=b.csv   either file's records
         events cls=WatchdogEvent not event_type=opened
 
     Paths are read against the project root. Without a slice, only the last `default` matches are

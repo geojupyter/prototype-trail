@@ -28,7 +28,7 @@ def test_null_entry_and_unknown_schema_survive_replay(
     assert type(event) is JupyterEvent
     assert event.schema == data['schema_id']
     assert event.entry is None
-    assert event.src_path == str(path)
+    assert event.path == str(path)
     reopened = Trail(trail.dir)
     assert reopened.events[event.id].to_record() == event.to_record()
     assert reopened.events[event.id].entry is None
