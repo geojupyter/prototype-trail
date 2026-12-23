@@ -47,7 +47,7 @@ class StubLoop:
             callback: Callable[..., object],
             *args: object,
     ) -> None:
-        pass
+        """Ignore the wakeup. The tests call `consume` themselves."""
 
 
 class TestDirectoryAccessEvent:
@@ -56,6 +56,9 @@ class TestDirectoryAccessEvent:
     @staticmethod
     @contextmanager
     def workspace() -> Iterator[tuple[Trail, DirAsset]]:
+        """
+        Yield a Trail in a temporary folder and the one dirasset it tracks, `cube.zarr`.
+        """
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             cube = root / 'cube.zarr'
@@ -66,6 +69,7 @@ class TestDirectoryAccessEvent:
 
     @staticmethod
     def access(asset: DirAsset) -> DirectoryAccessEvent:
+        """Build an event for one open and 72 writes over 242 ms. It is not logged."""
         ended = datetime.now(UTC)
         count = dict.fromkeys(OPS, 0)
         count['opened'] = 1
@@ -167,6 +171,10 @@ class TestAccesses:
     def session(
             store: type[Store] | None = None,
     ) -> Iterator[tuple[Trail, DirAsset, WatchdogSession]]:
+        """
+        Yield a Trail, its one dirasset and a session with no thread or running loop.
+        The dirasset is a zarr unless another `store` is given.
+        """
         with Playground() as playground:
             if store is None:
                 node = playground.zarr
@@ -185,6 +193,7 @@ class TestAccesses:
 
     @staticmethod
     def accesses(trail: Trail) -> list[DirectoryAccessEvent]:
+        """The dirasset accesses in the log, oldest first."""
         return [
             event
             for event in trail.events
@@ -350,12 +359,16 @@ class TestAccessesWatched:
 
     @staticmethod
     async def until(predicate: Callable[[], bool]) -> None:
+        """Wait until `predicate()` is true. Raise TimeoutError after 5 seconds."""
         async with asyncio.timeout(5):
             while not predicate():
                 await asyncio.sleep(0.01)
 
     @staticmethod
     def accesses(trail: Trail, previous: int = 0) -> list[DirectoryAccessEvent]:
+        """
+        The dirasset accesses logged after the first `previous` events, oldest first.
+        """
         return [
             event
             for event in trail.events.select[previous:]
@@ -364,6 +377,9 @@ class TestAccessesWatched:
 
     @staticmethod
     def write_ontrail(playground: Playground) -> None:
+        """
+        Write an `.ontrail` that tracks every zarr and SAFE directory in the playground.
+        """
         (playground.path / '.ontrail').write_text('./\n*.zarr\n*.safe\n', encoding='utf-8')
 
     @needs_opens
@@ -487,39 +503,6 @@ class TestAccessesWatched:
 
             asyncio.run(run())
 
-    def test_a_session_left_running_logs_its_accesses_when_replaced(self) -> None:
-        with Playground() as playground:
-            self.write_ontrail(playground)
-            playground.zarr.create()
-            trail = Trail(playground.path)
-            asset = trail.assets[playground.zarr.path]
-            held = []
-
-            async def leave() -> None:
-                assert trail.watchdog.session.start()
-                trail.watchdog.session.debounce = 0
-                trail.watchdog.session.idle_gap = 60
-                held.append(trail.watchdog.session.accesses)
-
-            asyncio.run(leave())
-            [left] = held
-            # its consumer has ended, but its observer still counts
-            playground.zarr.write('arr/c/0/0')
-            deadline = time.monotonic() + 5
-            while getattr(left.get(asset.id), 'seen', None) is None:
-                assert time.monotonic() < deadline
-                time.sleep(0.01)
-            previous = len(trail.events)
-
-            async def run() -> None:
-                assert trail.watchdog.session.start()
-                await trail.watchdog.session.stop()
-
-            asyncio.run(run())
-            [access] = self.accesses(trail, previous)
-            assert access.entry is asset
-            assert access.event_type == 'modified'
-
     def test_a_cancelled_consumer_records_its_accesses(self) -> None:
         with Playground() as playground:
             self.write_ontrail(playground)
@@ -537,12 +520,10 @@ class TestAccessesWatched:
 
             # a script that never stops: asyncio.run cancels the consumer as it returns
             asyncio.run(run())
-            try:
-                [access] = self.accesses(trail, previous)
-                assert access.entry is asset
-                assert access.event_type == 'modified'
-            finally:
-                trail.watchdog.session.close()
+            assert not trail.watchdog.session
+            [access] = self.accesses(trail, previous)
+            assert access.entry is asset
+            assert access.event_type == 'modified'
 
 
 class TestLifecycle:
@@ -553,6 +534,10 @@ class TestLifecycle:
 
     @staticmethod
     def kinds(events: list[Event]) -> list[str]:
+        """
+        Name each event, to compare the order of the log with a list of strings. An access is
+        `access`, a watchdog event is its type, such as `deleted`, and any other event is its class.
+        """
         out = []
         for event in events:
             if isinstance(event, DirectoryAccessEvent):
@@ -568,6 +553,7 @@ class TestLifecycle:
             playground: Playground,
             *rules: str,
     ) -> None:
+        """Write an `.ontrail` with the given rules, one per line."""
         text = ''.join(
             f'{rule}\n'
             for rule in rules
@@ -745,6 +731,7 @@ class TestConsole:
 
     @staticmethod
     def header(console: Console) -> str:
+        """The text of the console's header, without its styles."""
         return ''.join(
             fragment[1]
             for fragment in console.renderer.header()

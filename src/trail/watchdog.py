@@ -887,7 +887,8 @@ class WatchdogSession(Session):
         """
         Consume what the run queues until STOP, and close accesses that have gone quiet. Each
         wakeup carries a burst of events. The debounce lets the burst grow before it is consumed.
-        Accesses still open when the task is cancelled are logged on the way out.
+        Accesses still open when the task ends early are logged on the way out. A run cancelled by
+        its loop is closed, so its threads end and Trail's lock is released.
         """
         accesses = self.accesses
         woken = self.woken
@@ -910,9 +911,13 @@ class WatchdogSession(Session):
                 accesses.close(before=time.monotonic() - self.idle_gap)
                 if self.consume():
                     return
+        except asyncio.CancelledError:
+            # asyncio.run cancels the consumer of a script that never stops. A consumer
+            # cancelled after a later run started leaves that run alone
+            if self.consumer is asyncio.current_task():
+                self.close()
+            raise
         finally:
-            # cancelled by asyncio.run's teardown, as a script that never stops is. A consumer
-            # cancelled after a later run started leaves that run's accesses alone
             if self.consumer is asyncio.current_task():
                 self.record_open()
 

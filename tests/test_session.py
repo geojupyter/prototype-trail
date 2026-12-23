@@ -29,6 +29,7 @@ class StubLoop:
             callback: Callable[..., object],
             *args: object,
     ) -> None:
+        """Count the wakeup. The callback is not called."""
         self.wakeups += 1
 
 
@@ -38,6 +39,7 @@ class TestSession:
     @staticmethod
     @contextmanager
     def workspace() -> Iterator[Path]:
+        """Yield a temporary folder that holds `a.csv`, `b.csv` and `c.csv`."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             for name in ('a.csv', 'b.csv', 'c.csv'):
@@ -46,12 +48,14 @@ class TestSession:
 
     @staticmethod
     async def until(predicate: Callable[[], bool]) -> None:
+        """Wait until `predicate()` is true. Raise TimeoutError after 5 seconds."""
         async with asyncio.timeout(5):
             while not predicate():
                 await asyncio.sleep(0.01)
 
     @staticmethod
     def deletions(events: list[Event]) -> list[Event]:
+        """The watchdog events that report a deletion."""
         return [
             event
             for event in events
@@ -172,7 +176,7 @@ class TestSession:
             assert destination in trail.assets
             session.close()
 
-    def test_a_session_left_running_is_stopped_before_the_next(self) -> None:
+    def test_a_session_left_running_ends_with_its_loop(self) -> None:
         with self.workspace() as root:
             csv = root / 'a.csv'
             trail = Trail(root, ontrail=None)
@@ -186,12 +190,21 @@ class TestSession:
 
             asyncio.run(leave())
             [left] = observers
-            assert left.is_alive()
+            assert not left.is_alive()
+            assert not trail.watchdog.session
+            assert trail.lock.fd is None
+
+            async def reopen() -> None:
+                # the lock is free for another Trail in the same process
+                other = Trail(trail.dir)
+                assert other.watchdog.session.is_active
+                await other.watchdog.session.stop()
+
+            asyncio.run(reopen())
 
             async def run() -> None:
                 assert trail.watchdog.session.start()
                 assert trail.watchdog.session.observer is not left
-                assert not left.is_alive()
                 previous = len(trail.events)
                 csv.unlink()
                 await self.until(lambda: self.deletions(trail.events.select[previous:]))

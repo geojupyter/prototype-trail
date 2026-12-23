@@ -8,7 +8,6 @@ import pytest
 from trail import Trail
 from trail.jupyter.message import Message
 from trail.jupyter.server import JSON, Secret, Server
-from trail.watchdog import WatchdogSession
 
 MAP_SCHEMA = 'https://schema.jupytergis.org/events/test/v1'
 
@@ -42,11 +41,7 @@ def receive(
 
 
 @pytest.fixture
-def trail(
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-) -> Trail:
-    monkeypatch.setattr(WatchdogSession, 'reconcile', lambda self: None)
+def trail(tmp_path: Path) -> Trail:
     (tmp_path / '.ontrail').write_text('./\n*.jgis\n', encoding='utf-8')
     (tmp_path / 'map.jGIS').write_text('{}', encoding='utf-8')
     out = Trail(tmp_path)
