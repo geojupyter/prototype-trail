@@ -260,8 +260,8 @@ class Server(Detailed):
     last_error: str = ''
     # message counts of the feed
     counts: Counts = field(default_factory=Counts)
-    # asset of each map view, by feed subject
-    subjects: dict[str, Asset] = field(default_factory=dict, repr=False)
+    # asset of each open map copy, by feed subject. A subject is that copy's client ID
+    subject2asset: dict[str, Asset] = field(default_factory=dict, repr=False)
     # task that runs subscribe, or None
     task: asyncio.Task[None] | None = field(default=None, repr=False)
     # open feed connection, or None
