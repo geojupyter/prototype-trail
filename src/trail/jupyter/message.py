@@ -62,7 +62,7 @@ class Message(Detailed):
     # key in Messages
     id: str = field(default_factory=lambda: uuid4().hex)
     # absolute path of the file named by the message
-    src_path: str = ''
+    path: str = ''
     # why it was skipped, or empty if it was not
     skip_reason: SkipReason | Literal[''] = ''
     # tracked asset of the map file, or None
@@ -112,7 +112,7 @@ class Message(Detailed):
     def details(self) -> Iterator[tuple[str, object]]:
         """Yield message details without the raw payload."""
         names = (
-            'number', 'timestamp', 'server', 'schema', 'src_path',
+            'number', 'timestamp', 'server', 'schema', 'path',
             'skip_reason', 'event',
         )
         for name in names:
@@ -154,7 +154,7 @@ class Message(Detailed):
     def _record(self) -> None:
         """
         Find the map file and its tracked asset, then record the event. Writes the file to
-        `src_path` and the asset to `asset`. Skips the message if the file cannot be used or
+        `path` and the asset to `asset`. Skips the message if the file cannot be used or
         the delivery was already recorded.
         """
         server = self.server
@@ -191,7 +191,7 @@ class Message(Detailed):
         if path is None:
             self.skip_reason = SkipReason.OUTSIDE_ROOT
             return
-        self.src_path = str(path)
+        self.path = str(path)
         asset = server.subjects.get(subject)
         # todo: replace subject links when room IDs are available
         if (
@@ -210,7 +210,7 @@ class Message(Detailed):
         else:
             path = asset.path
         if asset is not None:
-            self.src_path = str(asset.path)
+            self.path = str(asset.path)
         if (
                 path in trail.entries.untracked
                 or trail.entries.is_metadata(path)
@@ -234,7 +234,7 @@ class Message(Detailed):
             trail.assets.scan(path)
             asset = trail.assets.get(path)
         if asset is not None:
-            self.src_path = str(asset.path)
+            self.path = str(asset.path)
             if subject:
                 server.subjects[subject] = asset
         self.asset = asset
@@ -258,7 +258,7 @@ class Message(Detailed):
         fields = dict(
             data=data,
             server=server.json.url,
-            path=self.src_path,
+            path=self.path,
             timestamp=self.timestamp,
         )
         if event_cls is None:

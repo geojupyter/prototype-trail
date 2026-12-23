@@ -104,7 +104,7 @@ def test_subject_follows_a_renamed_asset_and_not_a_replacement(
     trail.assets.scan(path)
     updated = receive_and_record(server, map_event_json('activated', path=path.name))
     assert updated.event.entry is asset
-    assert updated.src_path == str(moved)
+    assert updated.path == str(moved)
     assert trail.assets[path] is not asset
     removed = receive_and_record(server, map_event_json('closed', path=path.name))
     assert removed.event.entry is asset
@@ -125,7 +125,7 @@ def test_folder_rename_resolves_stale_paths_from_logged_moves(
     trail._moved(before, after)
     result = receive_and_record(server, map_event_json(path='before/map.jGIS', subject='99'))
     assert result.event is not None
-    assert result.src_path == str(after / 'map.jGIS')
+    assert result.path == str(after / 'map.jGIS')
     assert result.event.entry is asset
 
 
@@ -143,7 +143,7 @@ def test_stale_path_follows_the_latest_logged_move(
         path.rename(destination)
         WatchdogEvent(src_path=str(path), dest_path=str(destination), event_type='moved').apply(trail)
     result = receive_and_record(server, map_event_json(path=path.name, subject='99'))
-    assert result.src_path == str(second)
+    assert result.path == str(second)
     assert result.event.entry is trail.assets[second]
     assert receive_and_record(
         server,
@@ -162,7 +162,7 @@ def test_symlink_inside_server_can_resolve_into_project(
     server.json = JSON(url=server.json.url, root=root, token=Secret('token'))
     result = receive_and_record(server, map_event_json(path='link.jGIS'))
     assert result.event is not None
-    assert result.src_path == str(tmp_path / 'map.jGIS')
+    assert result.path == str(tmp_path / 'map.jGIS')
 
 
 def test_unknown_and_bad_messages_do_not_end_the_feed(
