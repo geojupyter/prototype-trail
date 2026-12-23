@@ -16,7 +16,10 @@ if TYPE_CHECKING:
 
 
 class Jupyter(Node):
-    """Discover Jupyter servers and configure the session that listens to them."""
+    # ai: review docstring
+    """
+    Discovery of Jupyter servers and configuration of the session that listens to them.
+    """
 
     # called with status text, such as a server's state change
     on_notice: Callable[[str], None] | None = None
@@ -48,7 +51,8 @@ class Jupyter(Node):
 
     @cached_property
     def manual(self) -> dict[str, JSON]:
-        """Servers added with connect, by URL."""
+        # ai: review docstring
+        """Servers added with `connect`, by URL."""
         out = {}
         return out
 
@@ -65,15 +69,22 @@ class Jupyter(Node):
             token: str,
             root: str | Path,
     ) -> None:
+        # ai: review docstring
         """
         Add a server that Trail cannot find itself, such as one in a container.
 
-        url:
-            Server's base URL, including any base path.
-        token:
-            Server's authentication token. Pass an empty string if no token is needed.
-        root:
-            Server's document root as seen by Trail. Trail resolves relative document paths
+        Args:
+            url:
+                Server's base URL, including any base path.
+            token:
+                Server's authentication token. Pass an empty string if no token is needed.
+            root:
+                Server's document root as seen by Trail. Trail resolves relative document paths
+                against it.
+
+        Raises:
+            ValueError:
+                `url` is not an HTTP(S) URL, or has credentials, a query or a fragment.
         """
         info = JSON(url=url, token=Secret(token), root=Path(root))
         self.manual[info.url] = info
@@ -84,7 +95,14 @@ class Jupyter(Node):
         self.session.servers.refresh()
 
     def disconnect(self, url: str) -> None:
-        """Stop listening to a server."""
+        # ai: review docstring
+        """
+        Stop listening to a server.
+
+        Raises:
+            ValueError:
+                `url` is not a valid HTTP(S) server URL.
+        """
         url = normalize_url(url)
         self.disconnected.add(url)
         server = self.session.servers.data.get(url)
@@ -92,7 +110,8 @@ class Jupyter(Node):
             server.close()
 
     def overlaps(self, root: Path) -> bool:
-        """Whether a server rooted at root can name a file that Trail tracks."""
+        # ai: review docstring
+        """Whether a server rooted at `root` can name a file that Trail tracks."""
         out = any(
             root == entry.path
             or entry.path.is_relative_to(root)
@@ -110,7 +129,8 @@ class Jupyter(Node):
         return out
 
     def is_inside(self, folder: Path) -> bool:
-        """Whether files in folder belong to the project."""
+        # ai: review docstring
+        """Whether files in `folder` belong to the project."""
         out = any(
             folder == entry.path
             or (
@@ -122,7 +142,8 @@ class Jupyter(Node):
         return out
 
     def notice(self, text: str) -> None:
-        """Pass status text to on_notice. A failing callback only warns."""
+        # ai: review docstring
+        """Pass status text to `on_notice`. A failing callback only warns."""
         if self.on_notice is not None:
             try:
                 self.on_notice(text)
@@ -130,7 +151,8 @@ class Jupyter(Node):
                 warnings.warn('Jupyter notice callback failed', stacklevel=2)
 
     def message(self, message: Message) -> None:
-        """Pass a kept message to on_message. A failing callback only warns."""
+        # ai: review docstring
+        """Pass a kept message to `on_message`. A failing callback only warns."""
         if self.on_message is not None:
             try:
                 self.on_message(message)

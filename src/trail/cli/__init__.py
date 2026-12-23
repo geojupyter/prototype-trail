@@ -164,7 +164,12 @@ def run_subcommand(
 
 
 def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    """Parse the command line. `main` removes a leading `init` before calling this."""
+    # ai: review docstring
+    """
+    Parse the command line.
+
+    `main` removes a leading subcommand, such as `init`, before calling this.
+    """
     parser = argparse.ArgumentParser(
         prog="trail",
         description="Watch a project directory and record what happens to its resources.",
@@ -223,12 +228,16 @@ def run_triage(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # ai: review docstring
     """
-    The `trail` entry point. Returns the exit code.
+    Run the `trail` entry point.
 
-    `trail init` runs the setup walkthrough and exits. Opening a directory that has no Trail
-    runs the walkthrough first, then opens the console. `--nodir` skips the walkthrough and
-    keeps events in memory only.
+    - `trail init` runs the setup walkthrough and exits.
+    - Opening a directory that has no Trail runs the walkthrough first, then opens the console.
+    - `--nodir` skips the walkthrough and keeps events in memory only.
+
+    Returns:
+        The exit code: 0 on success, 2 if the command cannot run, 130 if interrupted.
     """
     if argv is None:
         argv = sys.argv[1:]
@@ -301,13 +310,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def relaunch() -> NoReturn:
+    # ai: review docstring
     """
-    Replace this process with a new interpreter running the same command line. The console then
-    reloads all of its code.
+    Replace this process with a new interpreter running the same command line.
 
-    `sys.orig_argv` holds the full original command line, including the interpreter and its flags.
-    It restarts `python -m trail` and the `trail` script the same way. The first token is looked up
-    on PATH, as the shell did.
+    The console then reloads all of its code. The command line is `sys.orig_argv`. It includes
+    the interpreter and its flags. `python -m trail` and the `trail` script restart the same way.
+    The first token is looked up on PATH, as the shell did.
     """
     sys.stdout.flush()
     sys.stderr.flush()

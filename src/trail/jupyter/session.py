@@ -39,7 +39,13 @@ class JupyterSession(Session):
         return is_active
 
     def start(self) -> bool:
-        """Start discovery if there is a running loop and Trail's lock is available."""
+        # ai: review docstring
+        """
+        Start discovery if there is a running loop and Trail's lock is available.
+
+        Returns:
+            Whether the session is active after the call.
+        """
         if self.is_active:
             return True
         try:

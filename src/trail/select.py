@@ -40,9 +40,11 @@ class Selectable[V](Protocol):
 
 
 class Select[T: Selectable[Any], V](Node):
+    # ai: review docstring
     """
-    Picks records out of the collection it hangs off. Returns a copy of that collection with the
-    same parent and only the picked records.
+    A query over the records of a collection.
+
+    It returns a copy of the collection with the same parent and only the picked records.
 
         events.select('path=/path/to/file.csv')
         events.select('id=8a43da699bf242e7976e7bb74df81d0f or id=c2152a8b8f31416abbfe7106fce8cb6c')
@@ -50,13 +52,13 @@ class Select[T: Selectable[Any], V](Node):
         events.select('(path=/path/to/a.csv or path=/path/to/b.csv) -5:')
         events.select('cls=WatchdogEvent event_type=opened')
 
-    Every term names its field. The value is read as the type the record holds in that field. A
-    record held by reference, such as an event's asset, compares by its id. `cls` is the record's
-    class, and `cls=Event` also holds for subclasses, as `isinstance` does. `not` binds tightest,
-    then `and`, then `or`. Terms written side by side are joined by `and`.
+    Every comparison names its field. The value is read as the type the record holds in that
+    field. A record held by reference, such as an event's asset, compares by its id. `cls` is
+    the record's class, and `cls=Event` also holds for subclasses, as `isinstance` does. `not`
+    binds tightest, then `and`, then `or`. Terms written side by side are joined by `and`.
 
     A slice is a term like any other. Under `and`, each term selects from what the one before it
-    left, so the order matters:
+    left. The order matters:
 
         events.select('path=/path/to/a.csv -5:')    the last five of that file's records
         events.select('-5: path=/path/to/a.csv')    those of the last five that are that file's
@@ -93,7 +95,19 @@ class Select[T: Selectable[Any], V](Node):
         return collection.data[identifier]
 
     def split(self, item: str) -> T:
-        """Splits the input string into its terms, then calls them as a chain."""
+        # ai: review docstring
+        """
+        Split an expression into its terms and return what they select.
+
+        Returns:
+            A copy of the collection. An empty expression selects every record.
+
+        Raises:
+            ValueError:
+                The expression or one of its values cannot be read.
+            TypeError:
+                An ordering operator is used on `cls`.
+        """
         pending = self.lex(item)
         if not pending:
             return self[:]
@@ -151,19 +165,45 @@ class Select[T: Selectable[Any], V](Node):
         return self.comparison(token)
 
     def slice(self, item: str) -> T:
-        """Handles e.g. -5:, meaning the last 5 items"""
+        # ai: review docstring
+        """Return what a slice term picks, such as the last 5 records for `-5:`."""
         cut = self.bounds(item)
         return self[cut]
 
     def comparison(self, item: str) -> T:
-        """Handles comparison operators like id=... or timestamp>=... or st_size<... or path!="""
+        # ai: review docstring
+        """
+        Return the records a comparison selects, such as `id=...` or `st_size<...`.
+
+        Args:
+            item:
+                A field, an operator and a value, such as `timestamp>=...` or `path!=...`.
+
+        Raises:
+            ValueError:
+                `item` is not a comparison, or its value cannot be read as the field's type.
+            TypeError:
+                An ordering operator is used on `cls`.
+        """
         match = self.parse(item)
         if match['field'] == 'timestamp':
             return self.timestamp_comparison(item)
         return self.where(match['field'], match['operator'], match['value'])
 
     def timestamp_comparison(self, item: str) -> T:
-        """Handles timestamp comparisons like timestamp>=... or timestamp<..."""
+        # ai: review docstring
+        """
+        Return the records a comparison on `timestamp` selects.
+
+        Args:
+            item:
+                A comparison such as `timestamp>=...` or `timestamp<...`. The value is an ISO
+                datetime, or a time on today's UTC date. A value without a zone is UTC.
+
+        Raises:
+            ValueError:
+                `item` is not a comparison, or its value is not a time.
+        """
         match = self.parse(item)
         # parsed once here rather than once for every record it is compared against
         moment = self.moment(match['value'])
@@ -309,7 +349,14 @@ class Select[T: Selectable[Any], V](Node):
 
     @staticmethod
     def lex(item: str) -> deque[str]:
-        """Splits an expression the way a shell splits a line, every parenthesis a term alone."""
+        # ai: review docstring
+        """
+        Split an expression as a shell splits a line, with each parenthesis a term alone.
+
+        Raises:
+            ValueError:
+                A quote is not closed, or the expression ends in a backslash.
+        """
         lexer = shlex.shlex(item, posix=True, punctuation_chars='()')
         lexer.whitespace_split = True
         lexer.commenters = ''

@@ -27,7 +27,8 @@ def intern(value: Any) -> Any:
 
 @dataclass(kw_only=True, slots=True, repr=False)
 class JupyterEvent(Event):
-    """An event reported by a Jupyter server's event feed."""
+    # ai: review docstring
+    """An event from a Jupyter server."""
 
     # event classes keyed by their schema URI
     registry: ClassVar[dict[str, type[JupyterEvent]]] = {}
@@ -44,7 +45,16 @@ class JupyterEvent(Event):
     path: str = ''
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
-        """Register the subclass by schema and reject duplicate registrations."""
+        # ai: review docstring
+        """
+        Register the subclass by its schema.
+
+        A subclass without a schema string is not registered.
+
+        Raises:
+            TypeError:
+                A different event class has the same schema or name.
+        """
         schema = cls.schema
         if not isinstance(schema, str):
             schema = ''
@@ -73,18 +83,21 @@ class JupyterEvent(Event):
             cls.registry[schema] = cls
 
     def __post_init__(self) -> None:
-        """Normalize the event fields and intern keys in the feed payload."""
+        # ai: review docstring
+        """Normalize the ID and intern the keys of `data`."""
         Event.__post_init__(self)
         self.data = intern(self.data)
 
     @property
     def verb(self) -> str:
-        """The action reported by the feed, or an empty string if omitted."""
+        # ai: review docstring
+        """The action in `data`, or an empty string if omitted."""
         out = self.data.get('verb', '')
         return out
 
     def details(self) -> Iterator[tuple[str, object]]:
-        """Include the schema and the feed action when known."""
+        # ai: review docstring
+        """Include the schema and the action details when known."""
         yield from Event.details(self)
         if self.schema:
             yield 'schema', self.schema

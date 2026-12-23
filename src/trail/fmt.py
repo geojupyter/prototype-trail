@@ -15,9 +15,11 @@ MISSING: Final = '<missing>'
 
 
 def st_size(size: int) -> str:
+    # ai: review docstring
     """
-    A byte count with its unit. Under a kibibyte it is exact. Above that it is rounded to one
-    decimal place.
+    Return a byte count with its unit.
+
+    Under a kibibyte it is exact. From a kibibyte up it is rounded to one decimal place.
     """
     if size < 1024:
         return f'{size} B'
@@ -32,9 +34,12 @@ def st_size(size: int) -> str:
 
 
 def clock(moment: datetime) -> str:
+    # ai: review docstring
     """
-    A moment as a clock time to the millisecond. The date is added in front only as far as it
-    differs from today, so a moment from today is a time alone.
+    Return a moment as a clock time to the millisecond.
+
+    The date is added in front only as far as it differs from today. A moment from today is a
+    time alone.
     """
     now = datetime.now(moment.tzinfo)
     date_prefix = ''
@@ -48,17 +53,25 @@ def clock(moment: datetime) -> str:
 
 
 def mtime(seconds: float) -> str:
+    # ai: review docstring
     """
-    An mtime as a local date and time, to the second. The stored value is seconds since the epoch.
+    Return an mtime as a local date and time, to the second.
+
+    Args:
+        seconds:
+            The mtime in seconds since the epoch.
     """
     moment = datetime.fromtimestamp(seconds, UTC).astimezone()
     return f'{moment:%Y-%m-%d %H:%M:%S}'
 
 
 def bare(value: object) -> str:
+    # ai: review docstring
     """
-    A field as text. A string is shown as itself and anything else as its repr. A string is quoted
-    only if it is empty, has whitespace at either end, or has a character that is not printable.
+    Return a field as text.
+
+    A string is shown as itself and anything else as its repr. A string is quoted only if it is
+    empty, has whitespace at either end, or has a character that is not printable.
     """
     if not isinstance(value, str):
         return repr(value)
@@ -68,7 +81,12 @@ def bare(value: object) -> str:
 
 
 def flat(value: object) -> str:
-    """A field as text on one line. A list is shown as its items joined by commas."""
+    # ai: review docstring
+    """
+    Return a field as text on one line.
+
+    A list is shown as its items joined by commas.
+    """
     if isinstance(value, list):
         out = ', '.join(
             bare(item)
@@ -83,7 +101,12 @@ def block(
         name: str,
         details: Iterable[tuple[str, object]],
 ) -> str:
-    """The name, then one detail per line. A list is bracketed with one item per line."""
+    # ai: review docstring
+    """
+    Return the name, then one detail per line.
+
+    A list is bracketed with one item per line.
+    """
     lines = [name]
     for key, value in details:
         if isinstance(value, list):
@@ -98,7 +121,8 @@ def inline(
         name: str,
         details: Iterable[tuple[str, object]],
 ) -> str:
-    """The name with the details as keyword arguments on one line."""
+    # ai: review docstring
+    """Return the name with the details as keyword arguments on one line."""
     attributes = ', '.join(
         f'{key}={value}'
         for key, value in details
@@ -111,8 +135,9 @@ def plural(
         count: int,
         noun: str,
 ) -> str:
+    # ai: review docstring
     """
-    A count with its noun, in the plural unless the count is one.
+    Return a count with its noun, in the plural unless the count is one.
 
     >>> plural(1, 'asset')
     '1 asset'
@@ -128,7 +153,23 @@ def bracketed(
         total: int,
         indent: str = '    ',
 ) -> list[str]:
-    """Bracketed lines for a list truncated to `shown`, summarizing the remainder of `total`."""
+    # ai: review docstring
+    """
+    Return bracketed lines for a list truncated to `shown`.
+
+    Args:
+        name:
+            The label before the opening bracket.
+        shown:
+            The items to list.
+        total:
+            The length of the whole list. The items not shown are counted on one line.
+        indent:
+            The indentation of the brackets. Items are indented twice as far.
+
+    Returns:
+        The lines. An empty list is one line, `name: []`.
+    """
     if not total:
         return [f'{indent}{name}: []']
     rows = [f'{indent}{name}: [']
@@ -147,8 +188,9 @@ def lines(
         name: str,
         values: Iterable[str],
 ) -> str:
+    # ai: review docstring
     """
-    A header with the count, then each line indented under it.
+    Return a header with the count, then each line indented under it.
 
     >>> lines('OnTrail', ['./', '*.csv', 'data/*.png'])
     OnTrail (3)
@@ -218,7 +260,12 @@ def items(
         name: str,
         records: Iterable[Detailed],
 ) -> str:
-    """Multi-line repr for a collection. Each item is numbered and shown as a `block`."""
+    # ai: review docstring
+    """
+    Return a multi-line repr for a collection.
+
+    Each item is numbered and shown as a `block`.
+    """
     records = list(records)
     rows = [f'{name} ({len(records)})']
     for position, record in enumerate(records):

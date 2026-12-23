@@ -50,7 +50,17 @@ State = Literal[
 
 
 def normalize_url(url: str) -> str:
-    """Normalize an HTTP(S) URL for use as a server key. Reject invalid URLs."""
+    # ai: review docstring
+    """
+    Normalize an HTTP(S) URL for use as a server key.
+
+    Returns:
+        The URL, with its path ending in one slash.
+
+    Raises:
+        ValueError:
+            `url` is not an HTTP(S) URL with a host, or has credentials, a query or a fragment.
+    """
     parts = urlsplit(url)
     if (
         parts.scheme not in ('http', 'https')
@@ -86,7 +96,8 @@ class Secret:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class JSON:
-    """Connection details of a Jupyter server, from its runtime file or connect."""
+    # ai: review docstring
+    """Connection details of a Jupyter server, from its runtime file or `connect`."""
 
     # normalized base URL of the server
     url: str
@@ -104,7 +115,14 @@ class JSON:
     is_password_protected: bool = False
 
     def __post_init__(self) -> None:
-        """Normalize the URL and resolve the runtime file's server root."""
+        # ai: review docstring
+        """
+        Normalize the URL and resolve the server root.
+
+        Raises:
+            ValueError:
+                `url` is not a valid HTTP(S) server URL.
+        """
         object.__setattr__(self, 'url', normalize_url(self.url))
         root = (
             Path(self.root)
@@ -115,11 +133,15 @@ class JSON:
 
     @property
     def is_running(self) -> bool:
+        # ai: review docstring
         """
-        True if the server process is alive. Always True for a server added with connect.
+        Whether the server process is alive.
 
-        False if the runtime file has no valid PID, the process has exited or is a zombie,
-        or the PID was reused by a process started after the runtime file was written.
+        Always True for a server added with `connect`. False if:
+
+        - the runtime file has no valid PID
+        - the process has exited, is a zombie or cannot be inspected
+        - the PID was reused by a process started after the runtime file was written
         """
         if self.path is None:
             return True
@@ -305,7 +327,8 @@ class Server(Detailed):
 
     @property
     def endpoint(self) -> str:
-        """Return the websocket URL of the event feed."""
+        # ai: review docstring
+        """The websocket URL of the event feed."""
         parts = urlsplit(self.json.url)
         if parts.scheme == 'https':
             scheme = 'wss'
@@ -315,8 +338,14 @@ class Server(Detailed):
         return out
 
     def locate(self, document_path: str) -> Path | None:
+        # ai: review docstring
         """
-        Resolve a server path below its root, or return None if it escapes the root.
+        Resolve a server path below the server root.
+
+        Returns:
+            None if `document_path` is absolute or contains `..`, a backslash, a colon or a NUL
+            character. Otherwise the resolved path. Symlinks are followed even if they lead outside
+            the root.
         """
         path = PurePosixPath(document_path)
         if (
@@ -335,7 +364,12 @@ class Server(Detailed):
             state: State,
             reason: str = '',
     ) -> None:
-        """Set the state and reason, and send a notice."""
+        # ai: review docstring
+        """
+        Set the state and reason, and send a notice.
+
+        Does nothing if neither changes.
+        """
         if (
             state == self.state
             and reason == self.last_error
@@ -455,7 +489,16 @@ class Servers(Mapping[str, Server]):
         self.number = 0
 
     def __getitem__(self, url: str) -> Server:
-        """Find a server by its normalized URL."""
+        # ai: review docstring
+        """
+        Find the server whose normalized URL matches `url`.
+
+        Raises:
+            KeyError:
+                No server has this URL.
+            ValueError:
+                `url` is not a valid HTTP(S) server URL.
+        """
         out = self.data[normalize_url(url)]
         return out
 

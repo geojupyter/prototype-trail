@@ -18,9 +18,12 @@ FLAT: Final = str.maketrans({"\n": " ", "\t": "    "})
 
 
 class Feed(Node):
+    # ai: review docstring
     """
-    The console's scrollback. Rows arrive already rendered, are printed once and are never redrawn.
-    Only the last `limit` rows are kept in `rows`, so memory stays bounded.
+    The console's scrollback.
+
+    Rows arrive already rendered, are printed once and are never redrawn. Only the last `limit`
+    rows are kept in `rows`. This bounds memory.
     """
 
     # rows retained before the head of the feed is discarded
@@ -33,7 +36,8 @@ class Feed(Node):
 
     @cached_property
     def rows(self) -> list[StyleAndTextTuples]:
-        """Returns the rows printed so far, at most `limit` of them."""
+        # ai: review docstring
+        """The rows printed so far, at most `limit` of them."""
         return []
 
     def write(
@@ -41,11 +45,18 @@ class Feed(Node):
         events: Iterable[Event],
         start: int = 0,
     ) -> None:
+        # ai: review docstring
         """
         Print `events`, with a date row whenever the day changes.
 
-        `start` is the position of the first event in the log. Records are numbered from it, so each
-        shows its position in the log, not in this batch.
+        Events that the filter in `expression` excludes are skipped.
+
+        Args:
+            events:
+                The events, in log order.
+            start:
+                The position of the first event in the log. Records are numbered from it, and each
+                shows its position in the log, not in this batch.
 
         Thursday 01 October 2026
         0. AddAssetEvent
@@ -74,9 +85,11 @@ class Feed(Node):
         self.extend(rows)
 
     def extend(self, rows: Iterable[StyleAndTextTuples]) -> None:
+        # ai: review docstring
         """
-        Print `rows` and keep them, dropping the oldest past `limit`. Newlines in a row become
-        spaces, so each row stays on one line. Tabs become four spaces.
+        Print `rows` and keep them, dropping the oldest past `limit`.
+
+        Each row stays on one line: newlines become spaces. Tabs become four spaces.
         """
         appended = []
         for row in rows:
@@ -121,6 +134,11 @@ class Feed(Node):
         self.append([("class:error", text)])
 
     def clear(self) -> None:
-        """Forget the printed rows and the current date, so the next event gets a date row."""
+        # ai: review docstring
+        """
+        Forget the printed rows and the current date.
+
+        The next event then gets a date row.
+        """
         self.rows.clear()
         self.day = None

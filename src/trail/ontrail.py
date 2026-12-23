@@ -24,9 +24,13 @@ EXTENSION: Final = re.compile(r'\*\.([^*?[/]+)')
 
 @cache
 def extensions() -> tuple[str, ...]:
+    # ai: review docstring
     """
-    Returns the extensions that the `*.ext` rules of the presets name. Presets are read in the
-    order `OnTrail.available` lists them. Rules are read in file order. Each extension is listed once.
+    Return the extensions that the `*.ext` rules of the presets name.
+
+    Returns:
+        Each extension once, in lowercase and without its '.'. The order is that of the presets in
+        `OnTrail.available`, then of the rules in each file.
     """
     found: dict[str, None] = {}
     for name in OnTrail.available():
@@ -41,9 +45,12 @@ def extensions() -> tuple[str, ...]:
 
 
 class Scopes(Sequence[str]):
+    # ai: review docstring
     """
-    The scopes of one directory, or the root scopes, as written in `.ontrail`. Each line is
-    held beside the pattern compiled from it. Within one Scopes, the last matching line wins.
+    The scopes of one directory, or the root scopes, as written in `.ontrail`.
+
+    Each line is held beside the pattern compiled from it. Within one Scopes, the last matching
+    line wins.
 
     >>> trail: Trail
     >>> trail.scopes
@@ -56,7 +63,16 @@ class Scopes(Sequence[str]):
             lines: Sequence[str] = (),
             patterns: Sequence[str] = (),
     ) -> None:
-        """Hold each line as written in `.ontrail`, beside the pattern compiled from it."""
+        # ai: review docstring
+        """
+        Hold lines of `.ontrail` beside their patterns.
+
+        Args:
+            lines:
+                Lines as written in `.ontrail`.
+            patterns:
+                The pattern of each line, as `Rule.parse` returns it, in the same order.
+        """
         self.lines = tuple(
             Rule(line)
             for line in lines
@@ -67,22 +83,27 @@ class Scopes(Sequence[str]):
         )
 
     def __getitem__(self, index: int) -> str:
-        """Returns the line at a position, as written in `.ontrail`."""
+        # ai: review docstring
+        """Return the line at a position, as written in `.ontrail`."""
         return self.lines[index]
 
     def __len__(self) -> int:
-        """The number of lines."""
+        # ai: review docstring
+        """Return the number of lines."""
         return len(self.lines)
 
     def __repr__(self) -> str:
-        """Lists the lines as written in `.ontrail`."""
+        # ai: review docstring
+        """List the lines as written in `.ontrail`."""
         return fmt.lines(type(self).__name__, self.lines)
 
     @cached_property
     def spec(self) -> PathSpec:
+        # ai: review docstring
         """
-        The patterns compiled for matching. They are lowercased only here, so the lines keep
-        the user's spelling.
+        The patterns compiled for matching.
+
+        They are lowercased only here. The lines keep the user's spelling.
 
         >>> self.spec
         PathSpec(patterns=[GitIgnoreBasicPattern(pattern='/*.png', include=True)], backend='best')
@@ -95,9 +116,11 @@ class Scopes(Sequence[str]):
 
     @cached_property
     def relative(self) -> tuple[str, ...]:
+        # ai: review docstring
         """
-        Each pattern as seen from its Dir. '/*.png' reads as './*.png', and '!/a.csv' as
-        '!./a.csv'.
+        Each pattern as seen from its Dir.
+
+        '/*.png' reads as './*.png', and '!/a.csv' as '!./a.csv'.
 
         >>> self.relative
         ('./*.png',)
@@ -113,8 +136,11 @@ class Scopes(Sequence[str]):
 
     @cached_property
     def is_recursive(self) -> bool:
+        # ai: review docstring
         """
-        Whether any pattern reaches below the directory it belongs to. See `Rule.reaches_subfolders`.
+        Whether any pattern reaches below the directory it belongs to.
+
+        See `Rule.reaches_subfolders`.
 
         >>> self.is_recursive
         False
@@ -125,9 +151,11 @@ class Scopes(Sequence[str]):
         )
 
     def decide(self, relative: str) -> str | None:
+        # ai: review docstring
         """
-        Returns the line that decides a relative path, or None if none matches. Case is
-        ignored.
+        Return the line that decides a relative path, or None if none matches.
+
+        Case is ignored.
 
         >>> self.decide('sub/X.CSV')
         '*.csv'
@@ -140,9 +168,12 @@ class Scopes(Sequence[str]):
 
 
 class OnTrail(Rules):
+    # ai: review docstring
     """
-    The rules of the `.ontrail` file. `trail.dirs` and `trail.scopes` are built from them and
-    are rebuilt after every change. Calling it tracks paths without editing the rules.
+    The rules of the `.ontrail` file.
+
+    `trail.dirs` and `trail.scopes` are built from them and are rebuilt after every change.
+    Calling this object tracks paths without editing the rules.
 
     >>> trail: Trail
     >>> trail.ontrail
@@ -171,9 +202,21 @@ class OnTrail(Rules):
     ) -> list[Asset]: ...
 
     def __call__(self, *paths: PathLike) -> Asset | list[Asset]:
+        # ai: review docstring
         """
-        Track each path as an asset. A directory is tracked whole, as a directory asset, and its
-        contents are never walked. One path returns its asset. Several paths return a list.
+        Track each path as an asset.
+
+        A directory is tracked whole, as a directory asset, and its contents are never walked.
+
+        Returns:
+            The asset if `paths` is one path. Otherwise a list of the assets.
+
+        Raises:
+            FileNotFoundError:
+                A path does not exist.
+            ValueError:
+                A path is Trail metadata, is part of a dirasset, holds the Trail's own directory, or
+                is not a regular file or directory.
 
         >>> project: Path
         >>> self(project / 'notes.md')
@@ -181,7 +224,6 @@ class OnTrail(Rules):
             id: 80438f85c910427d9001617c47b7507b
             path: /tmp/tmpp_bl05lq/notes.md
             st_size: 2 B
-            st_mtime: 2026-10-02 23:39:37
         """
         requested = dict.fromkeys(
             Path(path)
@@ -200,11 +242,25 @@ class OnTrail(Rules):
             *texts: str,
             cwd: PathLike | None = None,
     ) -> list[Rule]:
+        # ai: review docstring
         """
-        Add a rule to `.ontrail` for each text, then track the files the new rules take now. Each
-        text is made canonical first, so 'csv' adds '*.csv'. Relative paths are read from `cwd`,
-        the project directory by default, as the rules of `.ontrail` are. A rule already in
-        `.ontrail` is not added again. Returns the rules added.
+        Add a rule to `.ontrail` for each text, then track the files the new rules take.
+
+        A rule already in `.ontrail` is not added again.
+
+        Args:
+            *texts:
+                Typed rules. Each is made canonical first. For example, 'csv' adds '*.csv'.
+            cwd:
+                Directory that relative paths are read from. Defaults to the project directory, as
+                for the rules of `.ontrail`.
+
+        Returns:
+            The rules added.
+
+        Raises:
+            ValueError:
+                A text is not a valid rule. No rule is added.
 
         >>> self.add('zarr')
         ['*.zarr']
@@ -242,11 +298,25 @@ class OnTrail(Rules):
             *texts: str,
             cwd: PathLike | None = None,
     ) -> list[Rule]:
+        # ai: review docstring
         """
-        Remove the rules of `.ontrail` that each text stands for, compared in canonical form.
-        Relative paths are read as `add` reads them. Every copy of a rule is removed. Assets that
-        a removed rule took stay tracked, and a warning says how many. `OffTrail.__call__` removes
-        them. Returns the rules removed.
+        Remove rules from `.ontrail`.
+
+        Every copy of a rule is removed. Assets that a removed rule took stay tracked, and a warning
+        says how many. `OffTrail.__call__` removes them.
+
+        Args:
+            *texts:
+                Typed rules. Each is compared with the rules of the file in canonical form.
+            cwd:
+                Directory that relative paths are read from, as in `add`.
+
+        Returns:
+            The rules removed.
+
+        Raises:
+            ValueError:
+                A text holds no rule, such as a blank string or a lone '!'.
 
         >>> self.remove('.zarr')
         <stdin>:1: UserWarning: removing '*.zarr' leaves 1 asset tracked; offtrail removes it
@@ -262,9 +332,11 @@ class OnTrail(Rules):
         return removed
 
     def _changed(self) -> None:
+        # ai: review docstring
         """
-        Write the rules through to the file, bring `trail.dirs` in line with them, and reconcile
-        the watchdog's session with the Dirs. Every change calls it.
+        Write the rules to the file, refresh `trail.dirs`, and reconcile the watchdog's session.
+
+        Every change calls it.
         """
         Rules._changed(self)
         trail = self._trail
@@ -272,9 +344,12 @@ class OnTrail(Rules):
         trail.watchdog.session.reconcile()
 
     def _matched(self, rules: list[str]) -> Counter[str]:
+        # ai: review docstring
         """
-        Returns how many tracked assets each rule accounts for. A scope counts the assets it
-        decides. A root counts the assets beneath it.
+        Return how many tracked assets each rule accounts for.
+
+        A scope counts the assets it decides. A root counts the assets beneath it. A line that does
+        not parse is left out.
 
         >>> self._matched(['./', '*.csv'])
         Counter({'./': 4, '*.csv': 1})
@@ -307,13 +382,17 @@ class OnTrail(Rules):
 
     @property
     def warnings(self) -> list[str]:
+        # ai: review docstring
         """
-        Returns the problems with the rules as written. These are reported:
+        The problems with the rules as written.
+
+        These are reported:
+
         - A line that does not parse.
         - A directory written without its trailing '/'.
         - A root that names a dirasset or a directory inside one.
-        - Each rule with a directory part other than './', if `.ontrail` was imported. It resolves
-          against this project.
+        - Each rule with a directory part other than './', if `imported` is set. Such a rule
+          resolves against this project.
 
         >>> self.warnings
         ["/tmp/tmpp_bl05lq/.ontrail:4: Not a rule: '!'"]

@@ -68,10 +68,12 @@ def hint(*lines: str) -> None:
 
 
 def tabbing() -> KeyBindings:
+    # ai: review docstring
     """
-    Returns key bindings that make <TAB> accept the highlighted completion, or the first one,
-    instead of cycling to the next. Accepting a directory then completes its contents, like a
-    shell.
+    Return key bindings that make <TAB> accept a completion instead of cycling.
+
+    <TAB> accepts the highlighted completion, or the first one. Accepting a directory then
+    completes its contents, like a shell.
     """
     bindings = KeyBindings()
 
@@ -90,11 +92,12 @@ def tabbing() -> KeyBindings:
 
 
 class Picker:
+    # ai: review docstring
     """
-    Lets the user choose the preset that a new `.ontrail` starts from. The presets are listed on
-    the left, with a preview of the selected one on the right. Typing a path previews a file of
-    the user's own instead. A file longer than the preview is cut off, since the editor
-    that follows shows every line.
+    The picker of the preset that a new `.ontrail` starts from.
+
+    The presets are listed on the left, with a preview of the selected one on the right. Typing a
+    path previews a file of the user's own instead. A file longer than the preview is cut off.
 
     - <UP> and <DOWN> move through the list.
     - <ENTER> chooses the previewed file.
@@ -116,7 +119,8 @@ class Picker:
 
     @cached_property
     def buffer(self) -> Buffer:
-        """Returns the path input below the list. Editing it clears any error."""
+        # ai: review docstring
+        """The path input below the list. Editing it clears any error."""
         completer = Paths(
             expanduser=True,
             get_paths=lambda: [str(self.root)],
@@ -136,9 +140,11 @@ class Picker:
 
     @property
     def custom(self) -> Path | None:
+        # ai: review docstring
         """
-        Returns the file of rules at the typed path, or None if there is none. A directory
-        means the `.ontrail` file inside it.
+        The file of rules at the typed path, or None if there is none.
+
+        A directory means the `.ontrail` file inside it.
         """
         try:
             path = (self.root / Path(self.typed).expanduser()).resolve()
@@ -152,9 +158,12 @@ class Picker:
 
     @property
     def source(self) -> Traversable | None:
+        # ai: review docstring
         """
-        Returns the file to preview. This is the typed path if there is one, otherwise the
-        selected file in the list.
+        The file to preview, or None if there is none.
+
+        This is the file at the typed path if a path is typed, otherwise the selected file in the
+        list.
         """
         if self.typed:
             return self.custom
@@ -171,9 +180,15 @@ class Picker:
         self.index = max(0, min(len(self.options) - 1, self.index + step))
 
     def accept(self) -> tuple[str, list[str]] | None:
+        # ai: review docstring
         """
-        Returns the label and lines of the previewed file. Returns None and sets `error` if
-        there is no file or it cannot be read.
+        Return the label and lines of the previewed file.
+
+        The label is the preset name, or the path of a typed file.
+
+        Returns:
+            The label and lines, or None if there is no file or it cannot be read. Returning None
+            also sets `error`.
         """
         source = self.source
         if source is None:
@@ -194,9 +209,11 @@ class Picker:
         return label, lines
 
     def style(self, line: str) -> str:
+        # ai: review docstring
         """
-        Returns the style for one line of a file of rules. Comments and blank lines are `info`,
-        invalid lines are `error`, and rules are `kind`.
+        Return the style for one line of a file of rules.
+
+        Comments and blank lines are `info`, invalid lines are `error`, and rules are `kind`.
         """
         stripped = line.strip()
         if (
@@ -209,9 +226,11 @@ class Picker:
         return "class:kind"
 
     def _listing(self) -> StyleAndTextTuples:
+        # ai: review docstring
         """
-        Returns the list of presets with the selected one highlighted. The highlight is
-        hidden while a path is typed.
+        Return the list of presets with the selected one highlighted.
+
+        The highlight is hidden while a path is typed.
         """
         out: StyleAndTextTuples = []
         for index, (label, _) in enumerate(self.options):
@@ -229,9 +248,13 @@ class Picker:
         return out
 
     def _content(self) -> list[tuple[str, str]]:
+        # ai: review docstring
         """
-        Returns the previewed file as (style, text) rows. Returns a single message row if the
-        file is missing, empty, or cannot be read.
+        Return the previewed file as (style, text) rows.
+
+        Returns:
+            One row per line, or a single message row if the file is missing, empty, or cannot be
+            read.
         """
         source = self.source
         if source is None:
@@ -249,9 +272,11 @@ class Picker:
         return out
 
     def _preview(self) -> StyleAndTextTuples:
+        # ai: review docstring
         """
-        Returns as much of the top of the file as fits. A longer file ends with a count of the lines
-        cut off.
+        Return as much of the top of the file as fits.
+
+        A longer file ends with a count of the lines cut off.
         """
         rows = self._content()
         viewport = self.viewport
@@ -276,10 +301,8 @@ class Picker:
 
     @cached_property
     def depth(self) -> int:
-        """
-        Returns the line count of the longest bundled file, or the number of files if that is
-        larger.
-        """
+        # ai: review docstring
+        """The line count of the longest bundled file, or the file count if larger."""
         out = len(self.options)
         for _, source in self.options:
             try:
@@ -291,10 +314,12 @@ class Picker:
 
     @property
     def viewport(self) -> int:
+        # ai: review docstring
         """
-        Returns the height of the list and the preview. It fits the longest file, so the
-        picker does not resize while moving through the list. It never exceeds the terminal
-        rows left below the question.
+        The height of the list and the preview.
+
+        It fits the longest file to keep the picker from resizing while moving through the list. It
+        never exceeds the terminal rows left below the question.
         """
         longest = max(self.depth, len(self._content()))
         rows = get_app().output.get_size().rows
@@ -302,9 +327,12 @@ class Picker:
 
     @cached_property
     def layout(self) -> Layout:
+        # ai: review docstring
         """
-        Returns the picker layout. The list and the preview sit side by side, with the path
-        input and any error below them. The completion menu floats at the cursor.
+        The layout of the picker.
+
+        The list and the preview sit side by side, with the path input and any error below them. The
+        completion menu floats at the cursor.
         """
         labels = [
             len(label)
@@ -350,9 +378,12 @@ class Picker:
 
     @cached_property
     def bindings(self) -> KeyBindings:
+        # ai: review docstring
         """
-        Returns the picker's key bindings. While the completion menu is open, <ENTER> keeps the
-        completion and <ESCAPE> reverts it. Ctrl-C and Ctrl-D abort `init`.
+        The key bindings of the picker.
+
+        While the completion menu is open, <ENTER> keeps the completion and <ESCAPE> reverts it.
+        Ctrl-C aborts `init`. So does Ctrl-D when the path input is empty.
         """
         bindings = KeyBindings()
         idle = ~has_completions
@@ -402,9 +433,11 @@ class Picker:
 
     @cached_property
     def application(self) -> Application[tuple[str, list[str]] | None]:
+        # ai: review docstring
         """
-        Returns the picker application. It is erased when it exits, leaving only the line
-        `init` prints about the choice.
+        The Application of the picker.
+
+        It is erased when it exits. Only the line `init` prints about the choice remains.
 
           rules from ~/Downloads/geospatial.txt
         """
@@ -416,15 +449,25 @@ class Picker:
         )
 
     def run(self) -> tuple[str, list[str]] | None:
+        # ai: review docstring
         """
-        Run the picker. Returns the label and lines of the chosen file, or None if every preset
-        was turned down.
+        Run the picker.
+
+        Returns:
+            The label and lines of the chosen file, or None if every preset was turned down.
+
+        Raises:
+            KeyboardInterrupt:
+                Ctrl-C was pressed.
+            EOFError:
+                Ctrl-D was pressed while the path input was empty.
         """
         return self.application.run()
 
 
 def offer() -> list[tuple[str, Traversable]]:
-    """Returns the presets for the picker, with the default first."""
+    # ai: review docstring
+    """Return the presets for the picker, with the default first."""
     names = sorted(
         OnTrail.available(),
         key=lambda name: (name != DEFAULT_PRESET, name),
@@ -437,23 +480,38 @@ def offer() -> list[tuple[str, Traversable]]:
 
 
 def startup(trail: Trail) -> None:
-    """Placeholder: run `trail` in the background on login. Not yet asked or implemented."""
+    # ai: review docstring
+    """
+    Do nothing, as a placeholder for running `trail` in the background on login.
+
+    It is not asked about or implemented yet.
+    """
 
 
 def init(root: Path) -> Trail:
+    # ai: review docstring
     """
-    Walk the user through starting a Trail, or re-initializing one. Relative paths are read from
-    `root`. Nothing is written until every question is answered, so an interrupt leaves the project
-    untouched.
+    Walk the user through starting a Trail, or re-initializing one.
 
-    Re-initializing rewrites `.ontrail` and tracks what the new rules take. `.offtrail`, the log
-    and everything already tracked are kept.
+    Nothing is written until every question is answered. An interrupt leaves the project
+    untouched. Re-initializing rewrites `.ontrail` and tracks what the new rules take.
+    `.offtrail`, the log and everything already tracked are kept.
+
+    Args:
+        root:
+            The project directory. If it is inside a Trail, that Trail is re-initialized.
+            Relative paths that the user types are read from it.
+
+    Raises:
+        KeyboardInterrupt:
+            Ctrl-C was pressed.
+        EOFError:
+            Ctrl-D was pressed while the path input was empty.
 
     Trail started in ~/project 🌲
       ontrail: ./ *.csv *.txt *.json
       offtrail: .*
       tracked: 2 assets in 1 dir
-    Edit .ontrail and .offtrail in ~/project to change the rules.
     """
     existing = Trail.locate(root)
     if existing is None:

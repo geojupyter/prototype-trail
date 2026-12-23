@@ -23,7 +23,8 @@ PREFIX = 'https://schema.jupytergis.org/events/'
 
 
 class SkipReason(StrEnum):
-    """Why a feed message was skipped."""
+    # ai: review docstring
+    """A reason counted in `Counts.skipped`, such as why a feed message was skipped."""
 
     # message text is not a JSON object with a schema id
     INVALID_MESSAGE = 'invalid message'
@@ -78,9 +79,21 @@ class Message(Detailed):
             *,
             at: float | None = None,
     ) -> Message | None:
+        # ai: review docstring
         """
-        Parse one feed message and count it on the server. Return None if the text is not a
-        JSON object with a schema id, or if the schema is not a JupyterGIS one.
+        Parse one feed message and count it on the server.
+
+        Args:
+            server:
+                Server that sent the message.
+            text:
+                JSON text of the message.
+            at:
+                Arrival time in seconds since the epoch. None means now.
+
+        Returns:
+            None if the text is not a JSON object with a schema id, or if the schema is not a
+            JupyterGIS one. Otherwise the message.
         """
         server.counts.received += 1
         try:
@@ -130,10 +143,12 @@ class Message(Detailed):
                 yield name, value
 
     def record(self) -> None:
+        # ai: review docstring
         """
-        Record the message as an event, or skip it with a reason. Counts a skip on the server.
-        Keeps the message in `server.messages` unless it is unsaved or outside the server root
-        or the project. Passes a kept message to `Jupyter.on_message`.
+        Record the message as an event, or skip it with a reason.
+
+        Counts a skip on the server. Keeps the message in `server.messages` unless it is unsaved or
+        outside the server root or the project. Passes a kept message to `Jupyter.on_message`.
         """
         server = self.server
         try:
@@ -152,10 +167,20 @@ class Message(Detailed):
         server.servers.session._parent.message(self)
 
     def _record(self) -> None:
+        # ai: review docstring
         """
-        Find the map file and its tracked asset, then record the event. Writes the file to
-        `path` and the asset to `asset`. Skips the message if the file cannot be used or
-        the delivery was already recorded.
+        Find the map file and its tracked asset, then record the event.
+
+        Writes the file to `path` and the asset to `asset`. Skips the message if the file cannot
+        be used or the delivery was already recorded.
+
+        Raises:
+            TypeError:
+                The payload has no string `verb` or no `object` dict.
+            ValueError:
+                `document_path` is neither a string nor null, or `subject` is not a string.
+            KeyError:
+                The payload's `object` has no `document_path`.
         """
         server = self.server
         session = server.servers.session

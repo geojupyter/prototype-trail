@@ -22,9 +22,11 @@ EntryKey = PathLike
 
 @dataclass(kw_only=True, eq=False, repr=False)
 class Entry(Node, Detailed):
+    # ai: review docstring
     """
-    Anything the log holds an ID for: a file or directory asset, or a Dir. It belongs to one
-    collection, `trail.assets` or `trail.dirs`.
+    A file asset, a directory asset or a Dir.
+
+    The log refers to it by its ID. It belongs to one collection, `trail.assets` or `trail.dirs`.
     """
     # properties a listing offers as completions, besides the dataclass fields
     selectable: ClassVar[tuple[str, ...]] = (
@@ -45,7 +47,8 @@ class Entry(Node, Detailed):
         self.path = Path(self.path).expanduser().resolve()
 
     def details(self) -> Iterator[tuple[str, object]]:
-        """Yields the fields a repr shows, starting with the id and the path."""
+        # ai: review docstring
+        """Yield the fields a repr shows, starting with the id and the path."""
         yield 'id', self.id
         yield 'path', str(self.path)
 
@@ -61,13 +64,25 @@ class Entry(Node, Detailed):
 
     @cached_property
     def events(self) -> dict[str, Event]:
-        """Events associated with the entry."""
+        # ai: review docstring
+        """
+        Events associated with the entry.
+
+        The dict starts empty. Trail does not add to it.
+        """
         return {}
 
     def _register(self) -> Self:
+        # ai: review docstring
         """
-        Hold the entry in its collection and return it. Nothing is logged. An older copy with
-        the same id, or another entry at the same path, is removed first.
+        Hold the entry in its collection and return it.
+
+        An older copy with the same id, or another entry at the same path, is removed first. The
+        registration is not logged.
+
+        Raises:
+            ValueError:
+                The entry has no Trail or belongs to another Trail, or its path is Trail metadata.
         """
         collection = self._parent
         if collection is None:
@@ -102,9 +117,11 @@ class Entry(Node, Detailed):
 
 
 class EntryCollection[E: Entry](Collection[EntryKey, E]):
+    # ai: review docstring
     """
-    Entries of one kind by id and by path, in the order they were added. `Assets` and `Dirs` are
-    the two kinds. `trail.entries` looks up both at once.
+    Entries of one kind by id and by path, in the order they were added.
+
+    `Assets` and `Dirs` are the two kinds. `trail.entries` looks up both at once.
     """
 
     # the class of what the collection holds
@@ -112,7 +129,8 @@ class EntryCollection[E: Entry](Collection[EntryKey, E]):
 
     @property
     def types(self) -> list[type[Entry]]:
-        """Returns `entry_type` and its subclasses at any depth."""
+        # ai: review docstring
+        """`entry_type` and its subclasses at any depth."""
         out = [self.entry_type]
         # the list grows as it is walked, so each subclass is walked in turn
         for type_ in out:
@@ -121,9 +139,11 @@ class EntryCollection[E: Entry](Collection[EntryKey, E]):
 
     @cached_property
     def path2entry(self) -> dict[Path, E]:
+        # ai: review docstring
         """
-        Maps each path to its entry. It is built from `data`, not stored separately, so a selection
-        builds its own.
+        A map from each path to its entry.
+
+        It is built from `data` on first access. A selection builds its own.
         """
         return {
             entry.path: entry
@@ -132,7 +152,8 @@ class EntryCollection[E: Entry](Collection[EntryKey, E]):
 
     @property
     def id2entry(self) -> dict[str, E]:
-        """Maps each id to its entry. This is `data` itself."""
+        # ai: review docstring
+        """A map from each id to its entry. This is `data` itself."""
         return self.data
 
     @overload
@@ -145,9 +166,18 @@ class EntryCollection[E: Entry](Collection[EntryKey, E]):
             self,
             key: EntryKey | Iterable[EntryKey],
     ) -> E | tuple[E, ...]:
+        # ai: review docstring
         """
-        Returns the entry with an id or at a path. Several keys return a tuple. Raises KeyError
-        for a key that is neither.
+        Return the entry with an id or at a path.
+
+        Returns:
+            One entry for one key, or a tuple for several.
+
+        Raises:
+            KeyError:
+                A key is neither the id nor the path of an entry.
+            TypeError:
+                One of several keys is not a str or a path.
         """
         if isinstance(key, str) and key in self.id2entry:
             return self.id2entry[key]
@@ -165,7 +195,16 @@ class EntryCollection[E: Entry](Collection[EntryKey, E]):
             key: str,
             value: E,
     ) -> None:
-        """Hold an entry under its id and its path. The key must be the entry's id."""
+        # ai: review docstring
+        """
+        Hold an entry under its id and its path.
+
+        Raises:
+            TypeError:
+                `value` is not an instance of `entry_type`.
+            ValueError:
+                `key` is not the entry's id.
+        """
         entry_type = self.entry_type
         if not isinstance(value, entry_type):
             raise TypeError(f"Expected {entry_type.__name__}, got {type(value).__name__}")
@@ -177,7 +216,16 @@ class EntryCollection[E: Entry](Collection[EntryKey, E]):
         self.path2entry[value.path] = value
 
     def __delitem__(self, key: EntryKey) -> None:
-        """Remove an entry without logging it. Each kind has its own event for that."""
+        # ai: review docstring
+        """
+        Remove an entry without logging it.
+
+        Each kind has its own event for that.
+
+        Raises:
+            KeyError:
+                `key` is neither the id nor the path of an entry.
+        """
         entry = self[key]
         del self.id2entry[entry.id]
         self.ids.remove(entry.id)

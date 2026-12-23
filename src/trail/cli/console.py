@@ -35,13 +35,16 @@ from trail.trail import Trail
 
 
 class Console(Node):
+    # ai: review docstring
     """
-    The interactive session. Events the watchdog records are printed to the feed as they happen. The
-    command bar at the bottom runs commands such as `ontrail` and `events`.
+    The interactive session.
+
+    Recorded events, such as the watchdog's, are printed to the feed as they happen. The command
+    bar at the bottom runs commands such as `ontrail` and `events`.
 
     prompt_toolkit draws only the header and the command bar. The feed above them is ordinary
-    terminal output, so scrollback, text selection and the scrollbar work as usual. The alternate
-    screen is not used, since it would disable all three.
+    terminal output, and scrollback, text selection and the scrollbar work as usual. The
+    alternate screen is not used, since it would disable all three.
     """
 
     _parent: Trail
@@ -86,27 +89,31 @@ class Console(Node):
 
     @cached_property
     def run(self) -> Run:
+        # ai: review docstring
         """
-        Returns a Run instance that runs the live session. It prints the banner, then prints new
-        events as the watchdog records them until the application exits. Events from earlier
-        sessions are not printed. `events` lists them. Lines submitted in the command bar also go
-        through it.
+        The live session of the console.
+
+        It prints the banner, then prints new events as they are recorded until the application
+        exits. Events from earlier sessions are not printed. `events` lists them. Lines submitted in
+        the command bar also go through it.
 
         $ trail
         🍃🍄🌲 Welcome back to Trail! 🌲🍄🍃
 
         trail #1ff756ca11b54b3994c7b26bbda99c0a on ~/project
         assets 2  dirs 1  events 14
-        type 'help' for help
         """
         return Run(self)
 
     @cached_property
     def feed(self) -> Feed:
+        # ai: review docstring
         """
-        Returns a Feed instance that prints rows to the terminal above the command bar. A row is an
-        echoed command, an info or error message, or a rendered record. Each row is printed once and
-        never redrawn. Only the last `limit` rows are kept in memory.
+        The scrollback that prints rows above the command bar.
+
+        A row is one line, such as an echoed command, an info or error message, or a line of a
+        rendered record. Each row is printed once and never redrawn. Only the last `limit` rows are
+        kept in memory.
 
         > events -2: st_size=0
         events (1 of 14)
@@ -117,10 +124,12 @@ class Console(Node):
 
     @cached_property
     def renderer(self) -> Renderer:
+        # ai: review docstring
         """
-        Returns a Renderer instance that turns events and assets into rows for the feed. A record is
-        a heading with its position and class name, then one line per field. Paths under the project
-        root are shown relative to it. The Renderer also builds the header above the command bar.
+        The renderer of feed rows and of the header above the command bar.
+
+        A record is a heading with its position and class name, then one line per field. Paths under
+        the project root are shown relative to it.
 
         4. WatchdogEvent
             id: d1e59e9d9c6041978d9b0cd8b0179abf
@@ -133,13 +142,15 @@ class Console(Node):
 
     @cached_property
     def commands(self) -> Commands:
+        # ai: review docstring
         """
-        Returns a Commands instance that maps each command name and alias to its Command. It is
-        built from every subclass in `Command.classes`. Any prefix that matches only one command
-        calls it.
+        Each command name and alias, mapped to its Command.
+
+        They are built from every subclass in `Command.classes`. Any prefix that matches only one
+        command calls it.
 
         >>> self.commands
-        Commands (ontrail, offtrail, assets, dirs, events, clear, help, ...)
+        Commands (ontrail, offtrail, assets, dirs, events, feed, clear, ...)
         >>> self.commands.find('ev')
         EventsCommand('events')
         """
@@ -147,18 +158,18 @@ class Console(Node):
 
     @cached_property
     def completer(self) -> CommandCompleter:
+        # ai: review docstring
         """
-        Returns a CommandCompleter that handles <TAB> completion in the command bar. The first word
-        is completed against the command names. The rest of the line goes to that command's
-        `complete`:
+        The <TAB> completer of the command bar.
+
+        The first word is completed against the command names. The rest of the line goes to that
+        command's `complete`:
 
         - `ontrail` completes filesystem paths.
         - `offtrail` completes tracked paths.
-        - Their `add` and `remove` actions complete paths, extensions and rules.
-        - Listings complete field names.
+        - Listings and `feed` complete field names.
 
-        CommandCompleter is a prompt_toolkit Completer, not a Node, so it holds the console
-        directly.
+        CommandCompleter is a prompt_toolkit Completer, not a Node. It holds the console directly.
 
         e<TAB>             events, exit
         events pat<TAB>    path=
@@ -167,9 +178,11 @@ class Console(Node):
 
     @cached_property
     def input(self) -> TextArea:
+        # ai: review docstring
         """
-        Returns the command bar, a single-line TextArea with in-memory history. Completion only
-        runs when <TAB> is pressed. Pressing <ENTER> passes the line to `run.accept`.
+        The command bar, a single-line TextArea with in-memory history.
+
+        Completion runs only when <TAB> is pressed. <ENTER> passes the line to `run.accept`.
         """
         return TextArea(
             height=1,
@@ -184,10 +197,13 @@ class Console(Node):
 
     @cached_property
     def bindings(self) -> KeyBindings:
+        # ai: review docstring
         """
-        Returns the console's key bindings. Ctrl-C quits, and so does Ctrl-D when the command
-        bar is empty. Ctrl-L clears the terminal. A paste is flattened onto one line by
-        `pasted`.
+        The key bindings of the console.
+
+        - Ctrl-C quits. So does Ctrl-D when the command bar is empty.
+        - Ctrl-L clears the terminal.
+        - A paste is flattened onto one line by `pasted`.
         """
         bindings = KeyBindings()
         empty = Condition(lambda: not self.input.text)
@@ -208,9 +224,11 @@ class Console(Node):
         return bindings
 
     def clear(self) -> None:
+        # ai: review docstring
         """
-        Empty the terminal and its scrollback. Nothing tracked is changed. The feed drops its rows
-        too, so it still matches the screen.
+        Empty the terminal and its scrollback.
+
+        Nothing tracked is changed. The feed also drops its rows to keep matching the screen.
         """
         self.feed.clear()
         renderer = self.application.renderer
@@ -222,12 +240,13 @@ class Console(Node):
         output.flush()
 
     def restart(self) -> None:
+        # ai: review docstring
         """
         Exit the session and mark it for a restart.
 
-        A running session cannot pick up edits to its own source, since its classes were loaded at
-        import. Only a new interpreter can. `main` does the exec after `run` returns, once the
-        terminal is restored and the watchdog has stopped.
+        A running session keeps the classes it imported, and only a new process picks up edits to
+        the source. `main` starts that process after `run` returns, once the terminal is restored
+        and the watchdog has stopped.
         """
         self.restarting = True
         self.feed.info("restart: reopening on the same command line")
@@ -235,15 +254,14 @@ class Console(Node):
 
     @staticmethod
     def pasted(data: str) -> str:
+        # ai: review docstring
         """
         Flatten a paste onto one line, since the command bar is a single row.
 
-        Text copied from a terminal often has trailing spaces and a final newline. Trailing spaces
-        push the text out of view. A newline moves the cursor to a row that is not drawn. Either way
-        the bar looks empty.
-
-        Each line is stripped at both ends, and the lines are joined with spaces. Spaces inside a
-        line are kept, so paths with spaces still work.
+        Text copied from a terminal often has trailing spaces and a final newline. Either one makes
+        the bar look empty. Each line is stripped at both ends, blank lines are dropped, and the
+        rest are joined with spaces. Spaces inside a line are kept, and paths with spaces still
+        work.
         """
         lines = [
             line.strip()
@@ -257,9 +275,11 @@ class Console(Node):
 
     @cached_property
     def layout(self) -> Layout:
+        # ai: review docstring
         """
-        Returns the layout. It holds the header and the command bar. The feed is printed above them
-        and is not part of the layout.
+        The layout of the header and the command bar.
+
+        The feed is printed above them and is not part of the layout.
         """
         header = Window(
             FormattedTextControl(self.renderer.header),
@@ -271,9 +291,11 @@ class Console(Node):
 
     @cached_property
     def application(self) -> Application:
+        # ai: review docstring
         """
-        Returns the prompt_toolkit Application. It runs inline below the feed, not on the
-        alternate screen.
+        The prompt_toolkit Application of the console.
+
+        It runs inline below the feed, not on the alternate screen.
         """
         return Application(
             layout=self.layout,
@@ -284,10 +306,13 @@ class Console(Node):
         )
 
     def submit(self, line: str) -> None:
+        # ai: review docstring
         """
-        Run one line from the command bar. The line is echoed to the feed, then passed to the
-        command that its first word names. Events the command recorded are printed right after.
-        Errors and warnings from the command are printed to the feed, and errors do not propagate.
+        Run one line from the command bar.
+
+        The line is echoed to the feed, then passed to the command that its first word names. Events
+        the command recorded are printed right after. Errors and warnings from the command are
+        printed to the feed. Errors do not propagate.
 
         > assets
         assets (2 of 2)
@@ -314,9 +339,12 @@ class Console(Node):
 
 
 class Run(Node):
+    # ai: review docstring
     """
-    The console's live session. While the application runs, it prints new events to the feed
-    and checks that the watchdog is still alive.
+    The live session of the console.
+
+    While the application runs, it prints new events to the feed and checks that the watchdog is
+    still alive.
     """
 
     _parent: Console
@@ -333,10 +361,19 @@ class Run(Node):
         triage: bool = False,
         check: bool = False,
     ) -> None:
+        # ai: review docstring
         """
-        Run the application until it exits, printing new events to the feed as they arrive.
-        See `banner` and `stream` for what is printed. What the watchdog logs as it stops is
-        printed after the application exits.
+        Run the application until it exits, printing new events to the feed.
+
+        Events are printed as they arrive. See `banner` and `stream` for what is printed. What the
+        watchdog logs as it stops is printed after the application exits.
+
+        Args:
+            triage:
+                Whether to run the triage view in place of the application, without the banner.
+            check:
+                Whether to run the `Check` view of `trail.cli.check` in place of the application,
+                without the banner. It overrides `triage`.
         """
         trail = self._trail
         application = self._console.application
@@ -389,7 +426,12 @@ class Run(Node):
         *args: object,
         **kwargs: object,
     ) -> None:
-        """Print a warning to the feed. Installed as `warnings.showwarning` while running."""
+        # ai: review docstring
+        """
+        Show a warning in the console.
+
+        Installed as `warnings.showwarning` while running.
+        """
         triage = self._console.active_triage
         if triage is not None:
             triage.message = str(message)
@@ -440,8 +482,12 @@ class Run(Node):
             self._console.application.invalidate()
 
     def drain(self) -> bool:
+        # ai: review docstring
         """
-        Print the events logged since the last drain. Returns True if there were any.
+        Print the events logged since the last drain.
+
+        Returns:
+            Whether new events were passed to the feed.
 
         13. AddAssetEvent
             id: 815694f873604da5b63cd4c65900ccf4
@@ -467,8 +513,12 @@ class Run(Node):
         return True
 
     def banner(self) -> None:
+        # ai: review docstring
         """
-        Print the banner. It prints, in order:
+        Print the banner.
+
+        It prints, in order:
+
         - The welcome, then a blank line.
         - The Trail id and the project root.
         - With `--nodir`, a line saying events are held in memory.
@@ -480,7 +530,6 @@ class Run(Node):
 
         trail #1ff756ca11b54b3994c7b26bbda99c0a on ~/project
         assets 2  dirs 1  events 14
-        type 'help' for help
         """
         trail = self._trail
         renderer = self._renderer
@@ -501,6 +550,12 @@ class Run(Node):
         feed.blank()
 
     def accept(self, buffer: Buffer) -> bool:
-        """Submit the command bar's line. Returning False tells prompt_toolkit to clear the bar."""
+        # ai: review docstring
+        """
+        Submit the line in the command bar.
+
+        Returns:
+            False, which tells prompt_toolkit to clear the bar.
+        """
         self._console.submit(buffer.text)
         return False

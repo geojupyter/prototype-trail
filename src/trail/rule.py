@@ -27,10 +27,17 @@ class Rule(str):
     __slots__ = ()
 
     def parse(self, project: Path) -> tuple[Path | None, str]:
+        # ai: review docstring
         """
-        Returns the directory a rule belongs to, and its matching pattern. The
-        directory is None for a root scope. The pattern is empty for a root, such as `data/`. Raises
-        ValueError for a line that is not a valid rule.
+        Return the directory a rule belongs to, and its matching pattern.
+
+        Returns:
+            The directory and the pattern. The directory is None for a root scope. The pattern is
+            empty for a root, such as `data/`.
+
+        Raises:
+            ValueError:
+                The line is not a valid rule.
 
         >>> project: Path
         >>> parse('data/*.png', project)
@@ -98,9 +105,13 @@ class Rule(str):
         return out
 
     def validate(self) -> None:
+        # ai: review docstring
         """
-        Raises ValueError if pathspec refuses the pattern. A lone '!' and a trailing backslash are
-        refused, for example.
+        Check that pathspec accepts the pattern.
+
+        Raises:
+            ValueError:
+                pathspec refuses the pattern, such as a lone '!' or a trailing backslash.
         """
         pattern = self
         try:
@@ -111,9 +122,11 @@ class Rule(str):
 
     @property
     def reaches_subfolders(self) -> bool:
+        # ai: review docstring
         """
-        Whether a dir scope pattern reaches below the directory it belongs to, through a '/' or a
-        '**'.
+        Whether a dir scope pattern reaches below the directory it belongs to.
+
+        It does if it has a '**', or a '/' other than a leading or trailing one.
 
         >>> reaches_subfolders('/*.png')
         False
@@ -128,15 +141,20 @@ class Rule(str):
         return out
 
     def kind(self, project: Path) -> str:
+        # ai: review docstring
         """
-        Returns how a rule is read:
-        - 'root'
-        - 'root scope'
-        - 'dir scope'
-        - 'dir scope · not subfolders'
-        - 'invalid', for a line that does not parse
+        Return how a rule is read.
 
-        A scope that starts with '!' gets ' · exclude' after it.
+        Returns:
+            One of these:
+
+            - 'root'
+            - 'root scope'
+            - 'dir scope'
+            - 'dir scope · not subfolders'
+            - 'invalid', for a line that does not parse
+
+            A scope that starts with '!' gets ' · exclude' after it.
 
         >>> project: Path
         >>> kind('data/*.png', project)
@@ -162,16 +180,25 @@ class Rule(str):
         return out
 
     def ambiguous_directory(self, project: Path) -> Path | None:
+        # ai: review docstring
         """
-        Returns the directory that a line without wildcards names, if the line has no trailing '/'. Such
-        a line tracks everything under the directory, of every type. A dirasset is left out, since its
-        line has no '/'.
+        Return the directory that a line names without a trailing '/'.
+
+        Such a line tracks everything under the directory, of every type.
+
+        Returns:
+            The directory, or None in these cases:
+
+            - The line has a wildcard or a trailing '/'.
+            - The line starts with '!' or does not parse.
+            - The line names no existing directory, or names a dirasset. The line of a dirasset has
+              no '/'.
 
         >>> project: Path
-        >>> slashless('data', project)
+        >>> ambiguous_directory('data', project)
         PosixPath('/tmp/tmpp_bl05lq/data')
-        >>> slashless('data/', project)
-        >>> slashless('cube.zarr', project)
+        >>> ambiguous_directory('data/', project)
+        >>> ambiguous_directory('cube.zarr', project)
         """
         line = self
         if (
@@ -200,24 +227,41 @@ class Rule(str):
             project: Path,
             cwd: Path,
     ) -> Rule:
+        # ai: review docstring
         """
-        Returns the rule that typed text stands for. Relative paths are read from `cwd`
-        and written relative to `project`.
+        Return the rule that typed text stands for.
 
-        'csv', '.csv' and '**/*.csv' all become '*.csv'. An existing directory gets a trailing '/'. A
-        dirasset such as `cube.zarr` does not, since its line tracks it whole. A path inside the project
-        is written relative to it. A path under the home directory starts with '~/'. Any other path
-        stays absolute. A leading '!' is kept.
+        - 'csv', '.csv' and '**/*.csv' all become '*.csv'.
+        - An existing directory gets a trailing '/'. A dirasset such as `cube.zarr` does not. Its
+          line tracks it whole.
+        - A path inside the project is written relative to it. A path under the home directory
+          starts with '~/'. Any other path stays absolute.
+        - A leading '!' is kept.
 
-        A single word that names an existing path is read as that path. Any other single word is read as
-        an extension. './x' forces the path reading. '.x' or '*.x' forces the extension.
+        A word without a '/' is read as follows. '.', '..' and '~' are always paths.
+
+        - A word with a wildcard is kept as typed.
+        - A word that starts with '.' is read as an extension.
+        - Any other word is read as a path if it exists, and as an extension if not.
+
+        './x' forces the path reading. '.x' or '*.x' forces the extension.
+
+        Args:
+            project:
+                Directory that paths are written relative to.
+            cwd:
+                Directory that relative paths are read from.
+
+        Raises:
+            ValueError:
+                The text holds no rule, such as a blank string or a lone '!'.
 
         >>> project: Path
-        >>> canonical('**/*.csv', project, project)
+        >>> canonicalize('**/*.csv', project, project)
         '*.csv'
-        >>> canonical('notes.md', project, project)
+        >>> canonicalize('notes.md', project, project)
         './notes.md'
-        >>> canonical('!data', project, project)
+        >>> canonicalize('!data', project, project)
         '!./data/'
         """
         text = self
@@ -263,15 +307,25 @@ class Rule(str):
             project: Path,
             cwd: Path,
     ) -> str:
+        # ai: review docstring
         """
-        Returns the line for text that is read as a path. The part before the first wildcard is resolved
-        from `cwd`. The rest is kept as typed. `negated` says whether the rule starts with '!'. The
-        text no longer holds the '!'.
+        Return the line for text that is read as a path.
+
+        The part before the first wildcard is resolved from `cwd`. The rest is kept as typed. The
+        text no longer holds the leading '!' of the rule.
+
+        Args:
+            negated:
+                Whether the rule starts with '!'.
+            project:
+                Directory that paths are written relative to.
+            cwd:
+                Directory that the path is read from.
 
         >>> project: Path
-        >>> canonical_path('data', False, project, project)
+        >>> _canonical_path('data', False, project, project)
         'data/'
-        >>> canonical_path('cube.zarr', False, project, project)
+        >>> _canonical_path('cube.zarr', False, project, project)
         './cube.zarr'
         """
         body = self
@@ -330,30 +384,33 @@ class Rule(str):
 
 
 class TXT(Node):
+    # ai: review docstring
     """
-    The file of rules beside the trail directory, `.ontrail` or `.offtrail`. Every change
-    rewrites it with `compose`. `compose` keeps the user's comments and blank lines.
+    The file of rules beside the trail directory, `.ontrail` or `.offtrail`.
+
+    Every change to the rules rewrites it with `compose`. `compose` keeps the user's comments and
+    blank lines.
 
     >>> trail: Trail
     >>> trail.ontrail.txt
     TXT
         path: /tmp/tmpp_bl05lq/.ontrail
         tail:
-            ./
-            *.csv
-            data/*.png
+            ...
     """
 
     _parent: Rules
 
     def __repr__(self) -> str:
-        """Shows the path and the last lines of the file."""
+        # ai: review docstring
+        """Show the path and the last lines of the file."""
         out = fmt.asset(type(self).__name__, self.path)
         return out
 
     @cached_property
     def path(self) -> Path | None:
-        """The file beside the trail directory. None for a Trail without a directory."""
+        # ai: review docstring
+        """The file beside the trail directory, or None without a trail directory."""
         path = self._trail.dir
         if path:
             out = path.parent / self._parent.filename
@@ -361,7 +418,8 @@ class TXT(Node):
         return None
 
     def lines(self) -> list[str]:
-        """Returns the lines of the file, comments included. A missing file has none."""
+        # ai: review docstring
+        """Return the lines of the file, comments included. A missing file has none."""
         path = self.path
         if (
             path is None
@@ -378,7 +436,8 @@ class TXT(Node):
 
     @staticmethod
     def line2rule(line: str) -> Rule | None:
-        """Returns the rule a line says, stripped, or None for a blank line or a comment."""
+        # ai: review docstring
+        """Return the stripped rule on a line, or None for a blank line or a comment."""
         stripped = line.strip()
         if (
             not stripped
@@ -390,7 +449,8 @@ class TXT(Node):
 
     @classmethod
     def rules(cls, lines: Iterable[str]) -> list[Rule]:
-        """Returns the rules among the lines of a file, stripped and in order."""
+        # ai: review docstring
+        """Return the rules among the lines of a file, stripped and in order."""
         out = []
         for line in lines:
             rule = cls.line2rule(line)
@@ -399,7 +459,13 @@ class TXT(Node):
         return out
 
     def numbered(self) -> Iterator[tuple[int, Rule]]:
-        """Yields each rule in the file with its line number."""
+        # ai: review docstring
+        """
+        Yield each rule in the file with its line number.
+
+        Yields:
+            The line number, counted from 1, and the rule.
+        """
         for number, line in enumerate(self.lines(), start=1):
             rule = self.line2rule(line)
             if rule is not None:
@@ -410,14 +476,23 @@ class TXT(Node):
         self._parent.data[:] = self.rules(self.lines())
 
     def create(self, preset: os.PathLike[str] | str) -> None:
+        # ai: review docstring
         """
-        Create the file by copying one of its owner's presets. Does nothing if it already exists.
+        Create the file by copying a preset or a file of rules.
 
-        preset:
-            str:
-                The name of a preset from the owning collection's preset directory.
-            Path:
-                A file of rules on disk.
+        Nothing is done if the file already exists, or if the Trail has no directory. The rules are
+        read after the copy.
+
+        Args:
+            preset:
+                One of these:
+
+                - A `str`, the name of a preset in the preset directory of the owner.
+                - A path object, a file of rules on disk. The owner is marked `imported`.
+
+        Raises:
+            FileNotFoundError:
+                No preset has the name, or no file is at the path.
         """
         path = self.path
         if (
@@ -441,9 +516,12 @@ class TXT(Node):
         self.read()
 
     def write(self, text: str) -> None:
+        # ai: review docstring
         """
-        Replace the text of the file. It is written aside and swapped in, so a reader never sees
-        a half-written file.
+        Replace the text of the file.
+
+        The text is written aside and swapped in. A reader never sees a half-written file. A Trail
+        without a directory has no file, and nothing is written.
         """
         path = self.path
         if path is None:
@@ -462,10 +540,16 @@ class TXT(Node):
             lines: Iterable[str],
             rules: Sequence[str],
     ) -> str:
+        # ai: review docstring
         """
-        Returns the text of a file that holds `rules`. It starts from `lines`, so comments and the
-        rules that stay are kept as written and in order. A rule written twice stays twice, since a
-        later copy can decide differently. Rules not in `lines` go at the end.
+        Return the text of a file that holds `rules`.
+
+        The text starts from `lines`:
+
+        - Comments and blank lines are kept.
+        - Rules that stay are kept as written and in order. A rule written twice stays twice, since
+          a later copy can decide differently.
+        - Rules not in `lines` go at the end.
         """
         wanted = set(rules)
         kept = []
@@ -494,10 +578,12 @@ class Rules(
     Node,
     Sequence[Rule],
 ):
+    # ai: review docstring
     """
-    The rules of one file beside the trail directory, in file order: its lines without comments
-    or blank lines. Every change is written through to the file. `OnTrail` and `OffTrail` hold
-    inclusion and exclusion rules.
+    The rules of one file beside the trail directory, in file order.
+
+    The rules are the lines of the file without comments or blank lines. Every change is written
+    to the file. `OnTrail` holds inclusion rules. `OffTrail` holds exclusion rules.
     """
 
     _parent: Trail
@@ -506,9 +592,12 @@ class Rules(
     presets: ClassVar[Traversable]
 
     def __init__(self, parent: Trail | None = None) -> None:
+        # ai: review docstring
         """
-        Start with no rules. `TXT.read` loads them from the file. `imported` says whether the
-        file was copied from a file of the user's own.
+        Start with no rules.
+
+        `TXT.read` loads the rules from the file. `imported` starts False. `TXT.create` sets it when
+        it copies a file of the user's own.
         """
         Node.__init__(self, parent)
         self.data: list[Rule] = []
@@ -525,15 +614,18 @@ class Rules(
 
     @cached_property
     def txt(self) -> TXT:
-        """Returns the TXT instance that wraps the text file."""
+        # ai: review docstring
+        """The file that holds the rules."""
         out = TXT(self)
         return out
 
     @property
     def project(self) -> Path:
+        # ai: review docstring
         """
-        The directory that relative rules resolve against. It holds the file. A Trail without a
-        directory uses the working directory.
+        The directory that relative rules resolve against.
+
+        It holds the file. A Trail without a directory uses the working directory.
 
         >>> self.project
         PosixPath('/tmp/tmpp_bl05lq')
@@ -546,32 +638,42 @@ class Rules(
         return out
 
     def __getitem__(self, index: int) -> Rule:
-        """Returns the line at a position."""
+        # ai: review docstring
+        """Return the rule at a position."""
         out = self.data[index]
         return out
 
     def __len__(self) -> int:
-        """The number of lines."""
+        # ai: review docstring
+        """Return the number of rules."""
         out = len(self.data)
         return out
 
     def __contains__(self, value: object) -> bool:
-        """Whether a line is in the file, as written."""
+        # ai: review docstring
+        """Whether a rule is in the file, as written."""
         out = value in self.data
         return out
 
     def __iter__(self) -> Iterator[Rule]:
-        """Iterates over the lines in file order."""
+        # ai: review docstring
+        """Iterate over the rules in file order."""
         out = iter(self.data)
         return out
 
     def __repr__(self) -> str:
-        """Lists the rules in file order."""
+        # ai: review docstring
+        """List the rules in file order."""
         out = fmt.lines(type(self).__name__, self.data)
         return out
 
     def replace(self, rules: Iterable[str]) -> None:
-        """Make the file hold exactly `rules`, keeping its comments."""
+        # ai: review docstring
+        """
+        Make the file hold the rules in `rules` and no others, keeping its comments.
+
+        Rules already in the file keep their lines and order. See `TXT.compose`.
+        """
         self.data[:] = dict.fromkeys(
             Rule(rule)
             for rule in rules
@@ -579,7 +681,8 @@ class Rules(
         self._changed()
 
     def _changed(self) -> None:
-        """Write the rules through to the file. Every change calls it."""
+        # ai: review docstring
+        """Write the rules to the file. Every change calls it."""
         self.txt.replace(self.data)
 
     def _canonicalize(
@@ -587,9 +690,20 @@ class Rules(
             texts: Iterable[str],
             cwd: PathLike | None,
     ) -> list[Rule]:
+        # ai: review docstring
         """
-        Returns the rule each text stands for. Relative paths are read from `cwd`, the project
-        directory by default, as the rules in the file are.
+        Return the rule that each text stands for.
+
+        Args:
+            texts:
+                Typed rules.
+            cwd:
+                Directory that relative paths are read from. Defaults to the project directory, as
+                for the rules in the file.
+
+        Raises:
+            ValueError:
+                A text holds no rule, such as a blank string or a lone '!'.
         """
         project = self.project
         if cwd is None:
@@ -606,9 +720,25 @@ class Rules(
             texts: Iterable[str],
             cwd: PathLike | None,
     ) -> list[Rule]:
+        # ai: review docstring
         """
-        Returns the rules in the file that each text stands for, compared in canonical form, in
-        file order and each once.
+        Return the rules in the file that the texts stand for.
+
+        Rules are compared in canonical form.
+
+        Args:
+            texts:
+                Typed rules.
+            cwd:
+                Directory that relative paths in `texts` are read from. Defaults to the project
+                directory.
+
+        Returns:
+            The matching rules, in file order and each once.
+
+        Raises:
+            ValueError:
+                A text holds no rule, such as a blank string or a lone '!'.
         """
         project = self.project
         wanted = set(self._canonicalize(texts, cwd))
@@ -640,9 +770,15 @@ class Rules(
             action: str,
             count: int,
     ) -> None:
+        # ai: review docstring
         """
-        Warn that `count` assets stay tracked after `action`, such as "removing '*.zarr'". Nothing
-        is said for none.
+        Warn that `count` assets stay tracked after `action`.
+
+        Args:
+            action:
+                What was done, such as "removing '*.zarr'". It starts the warning.
+            count:
+                Number of assets left tracked. There is no warning for 0.
         """
         if not count:
             return
@@ -656,9 +792,13 @@ class Rules(
         warnings.warn(message, stacklevel=3)
 
     def _numbered(self) -> Iterator[tuple[str, Rule]]:
+        # ai: review docstring
         """
-        Yields each rule with where it is written, as 'path:number'. The rules of a Trail
-        without a file are numbered by position.
+        Yield each rule with the place where it is written.
+
+        Yields:
+            The place, as 'path:number', and the rule. Without a file, the place is the file name
+            and the position of the rule.
         """
         path = self.txt.path
         if (

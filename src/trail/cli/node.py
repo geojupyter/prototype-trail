@@ -12,9 +12,11 @@ if TYPE_CHECKING:
 
 
 class Node(Base):
+    # ai: review docstring
     """
-    A Node inside the console. It finds the console's parts by walking up its parents, like
-    the base Node does for the Trail.
+    A Node inside the console.
+
+    It finds the console's parts by walking up its parents, as the base Node does for the Trail.
     """
 
     _parent: Node
