@@ -192,7 +192,7 @@ class Message(Detailed):
             self.skip_reason = SkipReason.OUTSIDE_ROOT
             return
         self.path = str(path)
-        asset = server.subjects.get(subject)
+        asset = server.subject2asset.get(subject)
         # todo: replace subject links when room IDs are available
         if (
                 asset is not None
@@ -236,7 +236,7 @@ class Message(Detailed):
         if asset is not None:
             self.path = str(asset.path)
             if subject:
-                server.subjects[subject] = asset
+                server.subject2asset[subject] = asset
         self.asset = asset
 
         # only stream identity identifies a retried delivery across views
