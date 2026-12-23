@@ -1,15 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
 import pytest
 
 from trail import Trail
-from trail.event import AddAssetEvent, WatchdogEvent
+from trail.event import AddAssetEvent
 from trail.jupyter.server import JSON, Secret, Server
 
-from .conftest import MAP_SCHEMA, map_event_json, receive_and_record
+from .conftest import MAP_SCHEMA, map_event_json, receive_and_record, wait_until
 
 
 def test_only_stream_retries_are_deduplicated(
@@ -94,20 +95,24 @@ def test_subject_follows_a_renamed_asset_and_not_a_replacement(
         server: Server,
 ) -> None:
     path = trail.dir.parent / 'map.jGIS'
-    first = receive_and_record(server, map_event_json(path=path.name))
-    asset = first.event.entry
     moved = path.with_name('renamed.jGIS')
-    path.rename(moved)
-    event = WatchdogEvent(src_path=str(path), dest_path=str(moved), event_type='moved')
-    event.apply(trail)
-    path.write_text('{}', encoding='utf-8')
-    trail.assets.scan(path)
-    updated = receive_and_record(server, map_event_json('activated', path=path.name))
-    assert updated.event.entry is asset
-    assert updated.path == str(moved)
-    assert trail.assets[path] is not asset
-    removed = receive_and_record(server, map_event_json('closed', path=path.name))
-    assert removed.event.entry is asset
+
+    async def run() -> None:
+        async with trail.watchdog.session:
+            first = receive_and_record(server, map_event_json(path=path.name))
+            asset = first.event.entry
+            path.rename(moved)
+            await wait_until(lambda: asset.path == moved)
+            path.write_text('{}', encoding='utf-8')
+            await wait_until(lambda: path in trail.assets)
+            updated = receive_and_record(server, map_event_json('activated', path=path.name))
+            assert updated.event.entry is asset
+            assert updated.path == str(moved)
+            assert trail.assets[path] is not asset
+            removed = receive_and_record(server, map_event_json('closed', path=path.name))
+            assert removed.event.entry is asset
+
+    asyncio.run(run())
 
 
 def test_folder_rename_resolves_stale_paths_from_logged_moves(
@@ -119,14 +124,22 @@ def test_folder_rename_resolves_stale_paths_from_logged_moves(
     after = root / 'after'
     before.mkdir()
     (before / 'map.jGIS').write_text('{}', encoding='utf-8')
-    first = receive_and_record(server, map_event_json(path='before/map.jGIS'))
-    asset = first.event.entry
-    before.rename(after)
-    trail._moved(before, after)
-    result = receive_and_record(server, map_event_json(path='before/map.jGIS', subject='99'))
-    assert result.event is not None
-    assert result.path == str(after / 'map.jGIS')
-    assert result.event.entry is asset
+
+    async def run() -> None:
+        async with trail.watchdog.session:
+            first = receive_and_record(server, map_event_json(path='before/map.jGIS'))
+            asset = first.event.entry
+            before.rename(after)
+            await wait_until(lambda: asset.path == after / 'map.jGIS')
+            result = receive_and_record(
+                server,
+                map_event_json(path='before/map.jGIS', subject='99'),
+            )
+            assert result.event is not None
+            assert result.path == str(after / 'map.jGIS')
+            assert result.event.entry is asset
+
+    asyncio.run(run())
 
 
 def test_stale_path_follows_the_latest_logged_move(
@@ -137,18 +150,26 @@ def test_stale_path_follows_the_latest_logged_move(
     path = root / 'map.jGIS'
     first = root / 'first.jGIS'
     second = root / 'second.jGIS'
-    for destination in (first, second):
+
+    async def write_map_then_rename_it(destination: Path) -> None:
+        """Write a new map at `path`, wait until it is tracked, then rename it and wait for that."""
         path.write_text('{}', encoding='utf-8')
-        trail.assets.scan(path)
+        await wait_until(lambda: path in trail.assets)
+        asset = trail.assets[path]
         path.rename(destination)
-        WatchdogEvent(src_path=str(path), dest_path=str(destination), event_type='moved').apply(trail)
-    result = receive_and_record(server, map_event_json(path=path.name, subject='99'))
-    assert result.path == str(second)
-    assert result.event.entry is trail.assets[second]
-    assert receive_and_record(
-        server,
-        map_event_json(path='unknown.jGIS'),
-    ).skip_reason == 'file missing'
+        await wait_until(lambda: asset.path == destination)
+
+    async def run() -> None:
+        async with trail.watchdog.session:
+            await write_map_then_rename_it(first)
+            await write_map_then_rename_it(second)
+            result = receive_and_record(server, map_event_json(path=path.name, subject='99'))
+            assert result.path == str(second)
+            assert result.event.entry is trail.assets[second]
+            unknown = receive_and_record(server, map_event_json(path='unknown.jGIS'))
+            assert unknown.skip_reason == 'file missing'
+
+    asyncio.run(run())
 
 
 def test_symlink_inside_server_can_resolve_into_project(

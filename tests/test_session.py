@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
-from watchdog.events import FileModifiedEvent, FileMovedEvent, FileOpenedEvent
+from watchdog.events import FileModifiedEvent, FileOpenedEvent
 
 from trail import Trail
 from trail.asset import Asset
@@ -167,16 +167,16 @@ class TestSession:
             hidden.mkdir()
             source = hidden / 'new.csv'
             source.write_text('new\n', encoding='utf-8')
-            trail = Trail(root)
-            session = trail.watchdog.session
-            session.prepare(LoopThatCountsWakeups())
-            session.publish()
             destination = root / 'moved.csv'
-            source.rename(destination)
-            session.handler.handle(FileMovedEvent(str(source), str(destination)))
-            session.consume()
-            assert destination in trail.assets
-            session.close()
+
+            async def run() -> None:
+                trail = Trail(root)
+                async with trail.watchdog.session:
+                    assert source not in trail.assets
+                    source.rename(destination)
+                    await self.wait_until(lambda: destination in trail.assets)
+
+            asyncio.run(run())
 
     def test_a_session_left_running_ends_with_its_loop(self) -> None:
         with self.folder_with_three_csvs() as root:
