@@ -8,17 +8,15 @@ from trail.watchdog import WatchdogSession
 
 
 @pytest.fixture(autouse=True)
-def settled(monkeypatch: pytest.MonkeyPatch) -> None:
-    """
-    Tests stop the watchdog right after the events they waited for. Waiting for a move that watchdog
-    holds back would only slow them. A test that needs the wait sets `settle` itself.
-    """
+def zero_watchdog_settle_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set the watchdog settle wait to 0 so tests stop quickly."""
     monkeypatch.setattr(WatchdogSession, 'settle', 0)
 
 
 @pytest.fixture(autouse=True)
-def jupyter_runtime(
+def isolate_jupyter_runtime_dir(
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Keep Jupyter runtime files in `tmp_path`, so tests ignore the user's servers."""
     monkeypatch.setenv('JUPYTER_RUNTIME_DIR', str(tmp_path / 'runtime'))

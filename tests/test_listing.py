@@ -26,7 +26,8 @@ class TestListing:
 
     @staticmethod
     @contextmanager
-    def workspace() -> Iterator[Path]:
+    def folder_with_three_csvs_and_subfolder() -> Iterator[Path]:
+        """Yield a folder with `a.csv`, `b.csv`, `c.csv` and an empty `folder/`."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             (root / "folder").mkdir()
@@ -36,17 +37,18 @@ class TestListing:
 
     @classmethod
     @contextmanager
-    def session(cls) -> Iterator[Console]:
+    def console_tracking_csvs_and_folder(cls) -> Iterator[Console]:
+        """Yield a Console after `ontrail a.csv b.csv c.csv folder`."""
         with ExitStack() as stack:
-            root = stack.enter_context(cls.workspace())
+            root = stack.enter_context(cls.folder_with_three_csvs_and_subfolder())
             pipe = stack.enter_context(create_pipe_input())
             stack.enter_context(create_app_session(input=pipe, output=DummyOutput()))
             console = Console(Trail(root, ontrail=None), root)
-            cls.run(console, "ontrail a.csv b.csv c.csv folder")
+            cls.submit_for_output(console, "ontrail a.csv b.csv c.csv folder")
             yield console
 
     @staticmethod
-    def run(
+    def submit_for_output(
         console: Console,
         line: str,
     ) -> str:
@@ -60,7 +62,8 @@ class TestListing:
         )
 
     @staticmethod
-    def positions(written: str) -> list[int]:
+    def listed_positions(written: str) -> list[int]:
+        """The numbers that start the numbered lines of `written`."""
         return [
             int(line.split(".", 1)[0])
             for line in written.splitlines()
@@ -68,72 +71,82 @@ class TestListing:
         ]
 
     def test_a_slice_counts_the_way_python_counts(self) -> None:
-        with self.session() as console:
-            assert self.positions(self.run(console, "events :2")) == [0, 1]
-            assert self.positions(self.run(console, "events -2:")) == [2, 3]
-            assert self.positions(self.run(console, "events 3:")) == [3]
-            assert self.positions(self.run(console, "events 1:3")) == [1, 2]
+        with self.console_tracking_csvs_and_folder() as console:
+            assert self.listed_positions(self.submit_for_output(console, "events :2")) == [0, 1]
+            assert self.listed_positions(self.submit_for_output(console, "events -2:")) == [2, 3]
+            assert self.listed_positions(self.submit_for_output(console, "events 3:")) == [3]
+            assert self.listed_positions(self.submit_for_output(console, "events 1:3")) == [1, 2]
 
     def test_a_filter_keeps_the_position_the_collection_addresses(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             asset = console._trail.assets[console.root / "c.csv"]
-            written = self.run(console, f"events entry={asset.id}")
+            written = self.submit_for_output(console, f"events entry={asset.id}")
             # c.csv was tracked after two other assets, and keeps that position however few
             # are shown
-            assert self.positions(written) == [2]
+            assert self.listed_positions(written) == [2]
             assert asset.id in written
 
     def test_a_path_filter_takes_either_way_of_writing_it(self) -> None:
-        with self.session() as console:
-            absolute = self.run(console, f"events path={console.root / 'b.csv'}")
-            relative = self.run(console, "events path=b.csv")
-            assert self.positions(absolute) == self.positions(relative) == [1]
+        with self.console_tracking_csvs_and_folder() as console:
+            absolute = self.submit_for_output(console, f"events path={console.root / 'b.csv'}")
+            relative = self.submit_for_output(console, "events path=b.csv")
+            assert self.listed_positions(absolute) == self.listed_positions(relative) == [1]
 
     def test_every_term_names_its_field(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             trail = console._trail
             event = trail.events.select[1]
             asset = trail.assets[console.root / "c.csv"]
-            assert self.positions(self.run(console, f"events id={event.id}")) == [1]
-            assert self.positions(self.run(console, f"events entry={asset.id}")) == [2]
+            assert self.listed_positions(
+                self.submit_for_output(console, f"events id={event.id}"),
+            ) == [1]
+            assert self.listed_positions(
+                self.submit_for_output(console, f"events entry={asset.id}"),
+            ) == [2]
             # a bare value is not guessed at, and the refusal says how to name it
-            written = self.run(console, f"events {event.id}")
+            written = self.submit_for_output(console, f"events {event.id}")
             assert "not a comparison" in written
             assert f"id={event.id}" in written
 
     def test_assets_and_dirs_list_their_own_collections(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             root = console.root
-            assert self.positions(self.run(console, "assets :2")) == [0, 1]
+            assert self.listed_positions(self.submit_for_output(console, "assets :2")) == [0, 1]
             # a tracked directory is an asset, listed with the files
-            assert self.positions(self.run(console, "assets 1:")) == [1, 2, 3]
-            written = self.run(console, f"assets path={root / 'b.csv'}")
-            assert self.positions(written) == [1]
+            assert self.listed_positions(self.submit_for_output(console, "assets 1:")) == [1, 2, 3]
+            written = self.submit_for_output(console, f"assets path={root / 'b.csv'}")
+            assert self.listed_positions(written) == [1]
             assert "Asset" in written
-            assert self.positions(self.run(console, "assets path=folder")) == [3]
-            assert "dirs: nothing matched" in self.run(console, "dirs")
+            assert self.listed_positions(
+                self.submit_for_output(console, "assets path=folder"),
+            ) == [3]
+            assert "dirs: nothing matched" in self.submit_for_output(console, "dirs")
             (root / "data").mkdir()
             (root / ".ontrail").write_text("./\ndata/*.csv\nfolder/*.csv\n", encoding="utf-8")
             console._trail.ontrail.txt.read()
             console._trail.dirs.refresh()
-            written = self.run(console, "dirs")
+            written = self.submit_for_output(console, "dirs")
             # a directory asset is never a Dir, so folder is left out
             assert "dirs (2 of 2)" in written
             assert "scopes: ./*.csv" in written
-            assert self.positions(self.run(console, "dirs path=data")) == [1]
-            assert self.positions(self.run(console, "dirs root=true")) == [0]
+            assert self.listed_positions(self.submit_for_output(console, "dirs path=data")) == [1]
+            assert self.listed_positions(self.submit_for_output(console, "dirs root=true")) == [0]
             # a Dir comes from .ontrail, so clearing the Dirs is refused
-            assert "edit .ontrail to remove its rule" in self.run(console, "dirs clear -f")
+            assert "edit .ontrail to remove its rule" in self.submit_for_output(
+                console,
+                "dirs clear -f",
+            )
             assert len(console._trail.dirs) == 2
             data = console._trail.dirs[root / "data"]
-            written = self.run(console, f"events entry={data.id}")
+            written = self.submit_for_output(console, f"events entry={data.id}")
             assert "AddDirEvent" in written
             assert "rule: data/*.csv" in written
 
     def test_a_listing_completes_the_fields_its_records_hold(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
 
-            def offered(text: str) -> set[str]:
+            def completion_texts_offered_for(text: str) -> set[str]:
+                """The completions the console offers after `text`."""
                 completions = console.completer.get_completions(
                     Document(text),
                     CompleteEvent(completion_requested=True),
@@ -144,106 +157,135 @@ class TestListing:
                 }
 
             # a property an asset names in `selectable`
-            assert offered("assets st_") == {"st_size=", "st_mtime="}
-            assert "is_directory=" in offered("assets is_")
-            assert offered("dirs sc") == {"scopes="}
+            assert completion_texts_offered_for("assets st_") == {"st_size=", "st_mtime="}
+            assert "is_directory=" in completion_texts_offered_for("assets is_")
+            assert completion_texts_offered_for("dirs sc") == {"scopes="}
             # a field only one event class defines
-            assert offered("events is_s") == {"is_synthetic="}
-            assert offered("events (cl") == {"cls="}
+            assert completion_texts_offered_for("events is_s") == {"is_synthetic="}
+            assert completion_texts_offered_for("events (cl") == {"cls="}
 
     def test_or_takes_either_side(self) -> None:
-        with self.session() as console:
-            assert self.positions(self.run(console, "assets path=a.csv or path=b.csv")) == [0, 1]
+        with self.console_tracking_csvs_and_folder() as console:
+            assert self.listed_positions(
+                self.submit_for_output(console, "assets path=a.csv or path=b.csv"),
+            ) == [0, 1]
             # side by side, the one field twice has to hold both, which no record does
-            assert "nothing matched" in self.run(console, "assets path=a.csv path=b.csv")
+            assert "nothing matched" in self.submit_for_output(
+                console,
+                "assets path=a.csv path=b.csv",
+            )
 
     def test_terms_side_by_side_all_have_to_hold(self) -> None:
-        with self.session() as console:
-            assert self.positions(self.run(console, "assets path=a.csv name=a.csv")) == [0]
-            assert self.positions(self.run(console, "assets path=a.csv and name=a.csv")) == [0]
+        with self.console_tracking_csvs_and_folder() as console:
+            assert self.listed_positions(
+                self.submit_for_output(console, "assets path=a.csv name=a.csv"),
+            ) == [0]
+            assert self.listed_positions(
+                self.submit_for_output(console, "assets path=a.csv and name=a.csv"),
+            ) == [0]
             # the one record cannot hold both, so pairing them keeps nothing
-            assert "nothing matched" in self.run(console, "assets path=a.csv name=b.csv")
+            assert "nothing matched" in self.submit_for_output(
+                console,
+                "assets path=a.csv name=b.csv",
+            )
 
     def test_a_slice_cuts_what_the_terms_before_it_left(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             # three records name a.csv, once it has been let go of and taken back
-            self.run(console, "offtrail a.csv")
-            self.run(console, "ontrail a.csv")
-            assert self.positions(self.run(console, "events path=a.csv")) == [0, 4, 5]
-            assert self.positions(self.run(console, "events path=a.csv -2:")) == [4, 5]
-            assert self.positions(self.run(console, "events -5: path=b.csv")) == [1]
-            assert "nothing matched" in self.run(console, "events -4: path=b.csv")
+            self.submit_for_output(console, "offtrail a.csv")
+            self.submit_for_output(console, "ontrail a.csv")
+            assert self.listed_positions(
+                self.submit_for_output(console, "events path=a.csv"),
+            ) == [0, 4, 5]
+            assert self.listed_positions(
+                self.submit_for_output(console, "events path=a.csv -2:"),
+            ) == [4, 5]
+            assert self.listed_positions(
+                self.submit_for_output(console, "events -5: path=b.csv"),
+            ) == [1]
+            assert "nothing matched" in self.submit_for_output(console, "events -4: path=b.csv")
             # the position stays the one the collection addresses, not the one among the results
-            grouped = self.run(console, "events (path=a.csv or path=b.csv) -3:")
-            assert self.positions(grouped) == [1, 4, 5]
+            grouped = self.submit_for_output(console, "events (path=a.csv or path=b.csv) -3:")
+            assert self.listed_positions(grouped) == [1, 4, 5]
             # ungrouped, the slice binds to the side of the `or` it was written on
-            ungrouped = self.run(console, "events path=b.csv or path=a.csv -1:")
-            assert self.positions(ungrouped) == [1, 5]
+            ungrouped = self.submit_for_output(console, "events path=b.csv or path=a.csv -1:")
+            assert self.listed_positions(ungrouped) == [1, 5]
 
     def test_slices_cut_in_the_order_they_were_written(self) -> None:
-        with self.session() as console:
-            assert self.positions(self.run(console, "events :3 1:")) == [1, 2]
-            assert self.positions(self.run(console, "events 1: :1")) == [1]
+        with self.console_tracking_csvs_and_folder() as console:
+            assert self.listed_positions(self.submit_for_output(console, "events :3 1:")) == [1, 2]
+            assert self.listed_positions(self.submit_for_output(console, "events 1: :1")) == [1]
 
     def test_quotes_and_parentheses_reach_select_as_typed(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             (console.root / "d (e).csv").write_text("d\n", encoding="utf-8")
-            self.run(console, "ontrail 'd (e).csv'")
-            assert self.positions(self.run(console, "events path='d (e).csv'")) == [4]
-            assert self.positions(self.run(console, 'events "path=d (e).csv"')) == [4]
-            assert self.positions(self.run(console, "events (path='d (e).csv')")) == [4]
-            either = self.run(console, "events (path='d (e).csv' or path=a.csv)")
-            assert self.positions(either) == [0, 4]
+            self.submit_for_output(console, "ontrail 'd (e).csv'")
+            assert self.listed_positions(
+                self.submit_for_output(console, "events path='d (e).csv'"),
+            ) == [4]
+            assert self.listed_positions(
+                self.submit_for_output(console, 'events "path=d (e).csv"'),
+            ) == [4]
+            assert self.listed_positions(
+                self.submit_for_output(console, "events (path='d (e).csv')"),
+            ) == [4]
+            either = self.submit_for_output(console, "events (path='d (e).csv' or path=a.csv)")
+            assert self.listed_positions(either) == [0, 4]
 
     def test_without_a_slice_only_the_default_is_shown(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             console.commands["events"].default = 2
-            written = self.run(console, "events")
+            written = self.submit_for_output(console, "events")
             assert "events (2 of 4)" in written
-            assert self.positions(written) == [2, 3]
-            assert self.positions(self.run(console, "events not path=a.csv")) == [2, 3]
+            assert self.listed_positions(written) == [2, 3]
+            assert self.listed_positions(
+                self.submit_for_output(console, "events not path=a.csv"),
+            ) == [2, 3]
             # any slice says how many, so the default steps aside
-            assert self.positions(self.run(console, "events :3")) == [0, 1, 2]
+            assert self.listed_positions(self.submit_for_output(console, "events :3")) == [0, 1, 2]
 
     def test_a_malformed_expression_is_reported_rather_than_raised(self) -> None:
-        with self.session() as console:
-            assert "events: 'nowhere' is not a comparison" in self.run(console, "events nowhere")
-            assert "events: unclosed '('" in self.run(console, "events (path=a.csv")
-            assert "only by = and !=" in self.run(console, "events cls<Event")
-            assert "No closing quotation" in self.run(console, "events path='a.csv")
-            assert "unbalanced quotes" in self.run(console, "ontrail 'a.csv")
+        with self.console_tracking_csvs_and_folder() as console:
+            assert "events: 'nowhere' is not a comparison" in self.submit_for_output(
+                console,
+                "events nowhere",
+            )
+            assert "events: unclosed '('" in self.submit_for_output(console, "events (path=a.csv")
+            assert "only by = and !=" in self.submit_for_output(console, "events cls<Event")
+            assert "No closing quotation" in self.submit_for_output(console, "events path='a.csv")
+            assert "unbalanced quotes" in self.submit_for_output(console, "ontrail 'a.csv")
             # a field no record holds is held by none of them, rather than refused
-            assert "nothing matched" in self.run(console, "events bogus=1")
-            assert "nothing matched" in self.run(console, "events event_type=created")
+            assert "nothing matched" in self.submit_for_output(console, "events bogus=1")
+            assert "nothing matched" in self.submit_for_output(console, "events event_type=created")
 
     def test_the_key_empties_the_rows_but_not_the_tracking(self) -> None:
         """Ctrl-L empties the terminal. `clear` discards the record instead."""
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             tracked = len(console._trail.assets)
             assert console.feed.rows
             with redirect_stdout(io.StringIO()):
                 console.clear()
             assert not console.feed.rows
             assert len(console._trail.assets) == tracked
-            assert self.positions(self.run(console, "events :1")) == [0]
+            assert self.listed_positions(self.submit_for_output(console, "events :1")) == [0]
 
     def test_a_clear_says_what_would_go_before_it_goes(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             trail = console._trail
-            written = self.run(console, "assets clear")
+            written = self.submit_for_output(console, "assets clear")
             assert "assets: this clears 4" in written
             assert "'assets clear -f' to confirm" in written
             assert len(trail.assets) == 4
             # an argument that is not the confirmation is not taken for one
-            assert "usage: assets clear" in self.run(console, "assets clear now")
+            assert "usage: assets clear" in self.submit_for_output(console, "assets clear now")
             assert len(trail.assets) == 4
 
     def test_clearing_a_collection_unregisters_and_stays_cleared(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             trail = console._trail
             root = console.root
             recorded = len(trail.events)
-            assert "assets: cleared 4" in self.run(console, "assets clear -f")
+            assert "assets: cleared 4" in self.submit_for_output(console, "assets clear -f")
             assert not len(trail.assets)
             # the log is untouched, and now carries the removals as well
             assert len(trail.events) == recorded + 4
@@ -251,63 +293,69 @@ class TestListing:
             assert not len(Trail(root).assets)
 
     def test_clearing_the_events_empties_the_log(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             trail = console._trail
             root = console.root
             recorded = len(trail.events)
-            assert f"events: this clears {recorded}" in self.run(console, "events clear")
-            assert f"events: cleared {recorded}" in self.run(console, "events clear -f")
+            assert f"events: this clears {recorded}" in self.submit_for_output(
+                console,
+                "events clear",
+            )
+            assert f"events: cleared {recorded}" in self.submit_for_output(
+                console,
+                "events clear -f",
+            )
             assert not len(trail.events)
             # a session is rebuilt from the log, so nothing it held comes back with it
             assert not len(Trail(root).assets)
-            assert "already empty" in self.run(console, "events clear")
+            assert "already empty" in self.submit_for_output(console, "events clear")
 
     def test_the_feed_renders_what_is_recorded_after_a_clear(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             trail = console._trail
-            self.run(console, "events clear -f")
+            self.submit_for_output(console, "events clear -f")
             (console.root / "d.csv").write_text("d\n", encoding="utf-8")
             # the feed's cursor was left beyond a log that had shrunk under it
-            written = self.run(console, "ontrail d.csv")
+            written = self.submit_for_output(console, "ontrail d.csv")
             assert "AddAssetEvent" in written, written
             assert len(trail.events) == 1
 
     def test_clear_discards_the_whole_record(self) -> None:
-        with self.session() as console:
+        with self.console_tracking_csvs_and_folder() as console:
             trail = console._trail
             assets = len(trail.assets)
             events = len(trail.events)
-            written = self.run(console, "clear")
+            written = self.submit_for_output(console, "clear")
             assert f"clear: this clears assets {assets}, events {events}" in written
             assert len(trail.assets) == assets
             assert len(trail.events) == events
-            confirmed = self.run(console, "clear -f")
+            confirmed = self.submit_for_output(console, "clear -f")
             assert f"clear: cleared assets {assets}, events {events}" in confirmed
             assert not len(trail.assets)
             assert not len(trail.events)
-            assert "already empty" in self.run(console, "clear")
+            assert "already empty" in self.submit_for_output(console, "clear")
 
 
 class TestOnTrailCommand:
     """The `ontrail` command, which lists the rules of `.ontrail` and adds or removes them."""
 
-    session = TestListing.session
-    run = staticmethod(TestListing.run)
+    session = TestListing.console_tracking_csvs_and_folder
+    submit_for_output = staticmethod(TestListing.submit_for_output)
 
     def test_ontrail_tracks_now_without_editing_rule_file(self) -> None:
         with self.session() as console:
             root = console.root
             (root / "d.csv").write_text("d\n", encoding="utf-8")
-            self.run(console, "ontrail d.csv")
+            self.submit_for_output(console, "ontrail d.csv")
             assert root / "d.csv" in console._trail.assets
             assert not (root / ".ontrail").exists()
-            assert "already tracked: d.csv" in self.run(console, "ontrail d.csv")
+            assert "already tracked: d.csv" in self.submit_for_output(console, "ontrail d.csv")
 
     def test_ontrail_lists_each_rule_with_its_kind_and_dir(self) -> None:
         with self.session() as console:
             (console.root / ".ontrail").write_text("./\n*.csv\nfolder/*.png\n", encoding="utf-8")
             console._trail.ontrail.txt.read()
-            written = self.run(console, "ontrail")
+            written = self.submit_for_output(console, "ontrail")
             rows = [
                 line.split()
                 for line in written.splitlines()[1:]
@@ -318,25 +366,25 @@ class TestOnTrailCommand:
             (console.root / "data").mkdir()
             (console.root / ".ontrail").write_text("./\ndata\n", encoding="utf-8")
             console._trail.ontrail.txt.read()
-            assert "did you mean 'data/'" in self.run(console, "ontrail")
+            assert "did you mean 'data/'" in self.submit_for_output(console, "ontrail")
 
     def test_offtrail_globs_match_the_way_rules_do(self) -> None:
         with self.session() as console:
             trail = console._trail
             inner = console.root / "folder" / "inner.csv"
             inner.write_text("x\n", encoding="utf-8")
-            self.run(console, "offtrail folder")
-            self.run(console, "ontrail folder/inner.csv")
+            self.submit_for_output(console, "offtrail folder")
+            self.submit_for_output(console, "ontrail folder/inner.csv")
             # a star does not cross a slash
-            self.run(console, "offtrail '*.csv'")
+            self.submit_for_output(console, "offtrail '*.csv'")
             assert inner in trail.assets
             assert console.root / "a.csv" not in trail.assets
-            self.run(console, "offtrail '**/*.csv'")
+            self.submit_for_output(console, "offtrail '**/*.csv'")
             assert inner not in trail.assets
 
     def test_help_tells_paths_from_rules(self) -> None:
         with self.session() as console:
-            written = self.run(console, "help")
+            written = self.submit_for_output(console, "help")
             assert "'ontrail data/*.csv' tracks the csv files in data now" in written
             assert "ontrail [PATH...]" in written
             assert "offtrail [PATH...]" in written
@@ -351,9 +399,9 @@ class TestOnTrailCommand:
             for name in ('add', 'remove'):
                 path = root / name
                 path.write_text('asset\n', encoding='utf-8')
-                self.run(console, f'ontrail ./{name}')
+                self.submit_for_output(console, f'ontrail ./{name}')
                 assert path in trail.assets
-                self.run(console, f'offtrail ./{name}')
+                self.submit_for_output(console, f'offtrail ./{name}')
                 assert path not in trail.assets
             assert list(trail.ontrail) == included
             assert list(trail.offtrail) == excluded
@@ -409,11 +457,11 @@ class TestOnTrailCommand:
 
     def test_offtrail_lists_adds_and_removes_its_rules(self) -> None:
         with self.session() as console:
-            assert "  .*  root scope  every root" in self.run(console, "offtrail")
+            assert "  .*  root scope  every root" in self.submit_for_output(console, "offtrail")
             (console.root / "file.tmp").write_text("tmp\n", encoding="utf-8")
-            self.run(console, "ontrail file.tmp")
+            self.submit_for_output(console, "ontrail file.tmp")
             assert console.root / "file.tmp" in console._trail.assets
-            self.run(console, "offtrail file.tmp")
+            self.submit_for_output(console, "offtrail file.tmp")
             assert console.root / "file.tmp" not in console._trail.assets
             assert list(console._trail.offtrail) == [".*"]
             assert (console.root / ".offtrail").read_text(encoding="utf-8") == ".*\n"

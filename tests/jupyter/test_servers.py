@@ -12,7 +12,7 @@ from trail import Trail
 from trail.jupyter.server import JSON, JSONs, Secret, normalize_url
 
 
-def runtime(
+def write_server_runtime_file(
         directory: Path,
         root: Path,
         *,
@@ -20,6 +20,7 @@ def runtime(
         url: str = 'http://localhost:8888/base/',
         pid: int | None = None,
 ) -> Path:
+    """Write a `jpserver-<pid>.json` runtime file, as a running Jupyter server does."""
     directory.mkdir(parents=True, exist_ok=True)
     if pid is None:
         pid = os.getpid()
@@ -40,7 +41,7 @@ def test_runtime_refresh_replaces_changed_details_and_skips_partial_files(
 ) -> None:
     files = JSONs(tmp_path / 'runtime')
     entries = files.data
-    path = runtime(files.directory, tmp_path)
+    path = write_server_runtime_file(files.directory, tmp_path)
     (files.directory / 'jpserver-0.json').write_text('{', encoding='utf-8')
     files.refresh()
     assert len(files) == 1
@@ -52,13 +53,13 @@ def test_runtime_refresh_replaces_changed_details_and_skips_partial_files(
     assert files[path] is info
 
     stat = path.stat()
-    runtime(files.directory, tmp_path, token='new-secret')
+    write_server_runtime_file(files.directory, tmp_path, token='new-secret')
     os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
     files.refresh()
     assert files[path].token.value == 'new-secret'
 
     stat = path.stat()
-    runtime(files.directory, tmp_path, token='alt-secret')
+    write_server_runtime_file(files.directory, tmp_path, token='alt-secret')
     assert path.stat().st_size == stat.st_size
     os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
     files.refresh()
@@ -75,7 +76,7 @@ def test_runtime_discovery_skips_unix_sockets_and_reads_password_flag(
         tmp_path: Path,
 ) -> None:
     files = trail.jupyter.jsons
-    path = runtime(files.directory, tmp_path, token='')
+    path = write_server_runtime_file(files.directory, tmp_path, token='')
     data = json.loads(path.read_text(encoding='utf-8'))
     data['sock'] = '/tmp/jupyter.sock'
     data['password'] = True
@@ -100,7 +101,7 @@ def test_stale_process_and_deleted_file_stop_a_server(
         tmp_path: Path,
 ) -> None:
     files = trail.jupyter.jsons
-    path = runtime(files.directory, tmp_path, pid=999999999)
+    path = write_server_runtime_file(files.directory, tmp_path, pid=999999999)
     servers = trail.jupyter.session.servers
     servers.refresh()
     server = next(iter(servers.values()))
@@ -116,11 +117,11 @@ def test_runtime_restart_on_same_url_replaces_credentials(
         tmp_path: Path,
 ) -> None:
     files = trail.jupyter.jsons
-    runtime(files.directory, tmp_path)
+    write_server_runtime_file(files.directory, tmp_path)
     servers = trail.jupyter.session.servers
     servers.refresh()
     first = next(iter(servers.values()))
-    runtime(files.directory, tmp_path, token='replacement-secret')
+    write_server_runtime_file(files.directory, tmp_path, token='replacement-secret')
     servers.refresh()
     second = next(iter(servers.values()))
     assert second is not first
@@ -135,8 +136,8 @@ def test_stale_runtime_file_cannot_hide_a_live_server(
         tmp_path: Path,
 ) -> None:
     files = trail.jupyter.jsons
-    runtime(files.directory, tmp_path)
-    runtime(files.directory, tmp_path, token='stale', pid=999999999)
+    write_server_runtime_file(files.directory, tmp_path)
+    write_server_runtime_file(files.directory, tmp_path, token='stale', pid=999999999)
     servers = trail.jupyter.session.servers
     servers.refresh()
     server = next(iter(servers.values()))

@@ -106,7 +106,8 @@ class TestRuleCanonicalization:
 
     @staticmethod
     @contextmanager
-    def project() -> Iterator[tuple[Path, Path]]:
+    def temporary_project_and_home() -> Iterator[tuple[Path, Path]]:
+        """Yield a project folder and a temporary folder that is set as `HOME`."""
         with (
             TemporaryDirectory() as temporary,
             TemporaryDirectory() as home,
@@ -119,7 +120,7 @@ class TestRuleCanonicalization:
             yield project, Path(home).resolve()
 
     def test_extensions(self) -> None:
-        with self.project() as (project, _):
+        with self.temporary_project_and_home() as (project, _):
             assert Rule('csv').canonicalize(project, project) == '*.csv'
             assert Rule('.csv').canonicalize(project, project) == '*.csv'
             assert Rule('.tar.gz').canonicalize(project, project) == '*.tar.gz'
@@ -127,19 +128,19 @@ class TestRuleCanonicalization:
             assert Rule(' csv ').canonicalize(project, project) == '*.csv'
 
     def test_a_double_star_without_a_slash_is_dropped(self) -> None:
-        with self.project() as (project, _):
+        with self.temporary_project_and_home() as (project, _):
             assert Rule('**/*.csv').canonicalize(project, project) == '*.csv'
             assert Rule('**/requirements*.txt').canonicalize(project, project) == 'requirements*.txt'
 
     def test_an_existing_directory_gets_its_slash(self) -> None:
-        with self.project() as (project, _):
+        with self.temporary_project_and_home() as (project, _):
             assert Rule('data').canonicalize(project, project) == 'data/'
             assert Rule('data/raw').canonicalize(project, project) == 'data/raw/'
             assert Rule('.').canonicalize(project, project) == './'
             assert Rule(str(project)).canonicalize(project, project) == './'
 
     def test_a_dirasset_gets_no_slash(self) -> None:
-        with self.project() as (project, _):
+        with self.temporary_project_and_home() as (project, _):
             (project / 'cube.zarr').mkdir()
             (project / 'data' / 'scene.SAFE').mkdir()
             assert Rule('cube.zarr').canonicalize(project, project) == './cube.zarr'
@@ -147,20 +148,20 @@ class TestRuleCanonicalization:
             assert Rule('../cube.zarr').canonicalize(project, project / 'data') == './cube.zarr'
 
     def test_a_dotted_folder_keeps_its_slash(self) -> None:
-        with self.project() as (project, _):
+        with self.temporary_project_and_home() as (project, _):
             for name in ('results.v2', 'python3.12', '2026.10'):
                 (project / name).mkdir()
                 assert Rule(name).canonicalize(project, project) == f'{name}/'
 
     def test_a_leading_dot_slash_goes_once_the_rest_has_a_slash(self) -> None:
-        with self.project() as (project, _):
+        with self.temporary_project_and_home() as (project, _):
             assert Rule('./data/raw/*.tif').canonicalize(project, project) == 'data/raw/*.tif'
             assert Rule('./data/').canonicalize(project, project) == 'data/'
             assert Rule('./a.csv').canonicalize(project, project) == './a.csv'
             assert Rule('./*').canonicalize(project, project) == './*'
 
     def test_paths_are_written_from_the_project_then_from_home(self) -> None:
-        with self.project() as (project, home):
+        with self.temporary_project_and_home() as (project, home):
             assert Rule(str(project / 'data' / '*.png')).canonicalize(project, project) == 'data/*.png'
             # relative input is read from the working directory
             assert Rule('raw/*.tif').canonicalize(project, project / 'data') == 'data/raw/*.tif'
@@ -171,7 +172,7 @@ class TestRuleCanonicalization:
             assert Rule('/mnt/data/*.tif').canonicalize(project, project) == '/mnt/data/*.tif'
 
     def test_a_single_word_is_a_path_if_one_exists(self) -> None:
-        with self.project() as (project, _):
+        with self.temporary_project_and_home() as (project, _):
             assert Rule('notes.md').canonicalize(project, project) == './notes.md'
             assert Rule('notes.txt').canonicalize(project, project) == '*.notes.txt'
             # './' forces the path reading, and a leading dot the extension
@@ -179,14 +180,14 @@ class TestRuleCanonicalization:
             assert Rule('.md').canonicalize(project, project) == '*.md'
 
     def test_a_bang_is_kept(self) -> None:
-        with self.project() as (project, _):
+        with self.temporary_project_and_home() as (project, _):
             assert Rule('!.tmp').canonicalize(project, project) == '!*.tmp'
             assert Rule('!data/*.tmp').canonicalize(project, project) == '!data/*.tmp'
             # an excluded directory stays anchored, rather than becoming a root scope
             assert Rule('!data').canonicalize(project, project) == '!./data/'
 
     def test_nothing_is_not_a_rule(self) -> None:
-        with self.project() as (project, _):
+        with self.temporary_project_and_home() as (project, _):
             for text in ('', '!', '**/'):
                 with pytest.raises(ValueError):
                     Rule(text).canonicalize(project, project)

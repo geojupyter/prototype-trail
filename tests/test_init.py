@@ -34,7 +34,8 @@ class TestInit:
 
     @staticmethod
     @contextmanager
-    def workspace() -> Iterator[Path]:
+    def project_with_csvs_and_notes() -> Iterator[Path]:
+        """Yield an untracked folder with `top.csv`, `notes.md`, `folder/nested.csv`."""
         with TemporaryDirectory() as temporary:
             base = Path(temporary).resolve()
             root = base / "project"
@@ -46,16 +47,12 @@ class TestInit:
             yield root
 
     @staticmethod
-    def run(
+    def run_init_with_keys(
             root: Path,
             *keys: str,
             pace: float = 0.0,
     ) -> Trail:
-        """
-        `pace` sends the keys one at a time, that many seconds apart, the way they are typed. A
-        burst merges tab's request for completions into the one typing already started, and the
-        request is lost.
-        """
+        """Run `init` on `keys`, typed `pace` seconds apart if `pace` is set."""
         with (
             create_pipe_input() as pipe,
             create_app_session(input=pipe, output=DummyOutput()),
@@ -64,12 +61,14 @@ class TestInit:
                 pipe.send_text("".join(keys))
                 return init(root)
 
-            def keystrokes() -> None:
+            # A burst merges tab's completion request into the pending one and loses it
+            def send_keys_one_at_a_time() -> None:
+                """Send each key after a `pace` pause."""
                 for key in keys:
                     time.sleep(pace)
                     pipe.send_text(key)
 
-            typist = threading.Thread(target=keystrokes, daemon=True)
+            typist = threading.Thread(target=send_keys_one_at_a_time, daemon=True)
             typist.start()
             try:
                 return init(root)
@@ -77,43 +76,44 @@ class TestInit:
                 typist.join()
 
     @staticmethod
-    def default() -> list[str]:
+    def default_preset_lines() -> list[str]:
+        """The lines of the default preset file."""
         return (PRESETS / "default.txt").read_text(encoding="utf-8").splitlines()
 
     def test_accepting_the_default_starts_a_trail_with_the_default_preset(self) -> None:
-        with self.workspace() as root:
-            trail = self.run(root, ENTER)
+        with self.project_with_csvs_and_notes() as root:
+            trail = self.run_init_with_keys(root, ENTER)
             assert trail.dir == root / ".trail"
             default = (PRESETS / "default.txt").read_text(encoding="utf-8")
             assert (root / ".ontrail").read_text(encoding="utf-8") == default
             assert (root / ".offtrail").read_text(encoding="utf-8") == ".*\n"
-            assert list(trail.ontrail) == self.default()
+            assert list(trail.ontrail) == self.default_preset_lines()
             assert trail.dirs[root].root
             # the default watches the project but takes no files
             assert not trail.assets
 
     def test_the_arrows_choose_another_preset(self) -> None:
-        with self.workspace() as root:
-            trail = self.run(root, DOWN, ENTER)
+        with self.project_with_csvs_and_notes() as root:
+            trail = self.run_init_with_keys(root, DOWN, ENTER)
             assert list(trail.ontrail) == (
                 (PRESETS / "general.txt").read_text(encoding="utf-8").splitlines()
             )
             assert root / "top.csv" in trail.assets
 
     def test_escape_leaves_a_blank_ontrail(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_csvs_and_notes() as root:
             (root / ".ontrail").write_text("# mine\n./\n*.md\n", encoding="utf-8")
-            trail = self.run(root, ESCAPE)
+            trail = self.run_init_with_keys(root, ESCAPE)
             assert (root / ".ontrail").read_text(encoding="utf-8") == ""
             assert not trail.ontrail
             assert not trail.dirs
             assert not trail.assets
 
     def test_a_typed_path_chooses_a_file_of_ones_own(self) -> None:
-        with self.workspace() as root, TemporaryDirectory() as elsewhere:
+        with self.project_with_csvs_and_notes() as root, TemporaryDirectory() as elsewhere:
             source = Path(elsewhere) / "mine.ontrail"
             source.write_text("# mine\n./\n*.md\nfolder/*.csv\n", encoding="utf-8")
-            trail = self.run(root, str(source), ENTER)
+            trail = self.run_init_with_keys(root, str(source), ENTER)
             text = (root / ".ontrail").read_text(encoding="utf-8")
             assert text == "# mine\n./\n*.md\nfolder/*.csv\n"
             assert root / "notes.md" in trail.assets
@@ -124,31 +124,31 @@ class TestInit:
             assert "'folder/*.csv' was imported" in warning
 
     def test_a_typed_directory_offers_the_ontrail_inside_it(self) -> None:
-        with self.workspace() as root, TemporaryDirectory() as elsewhere:
+        with self.project_with_csvs_and_notes() as root, TemporaryDirectory() as elsewhere:
             (Path(elsewhere) / ".ontrail").write_text("./\n*.md\n", encoding="utf-8")
-            trail = self.run(root, elsewhere, ENTER)
+            trail = self.run_init_with_keys(root, elsewhere, ENTER)
             assert list(trail.ontrail) == ["./", "*.md"]
 
     def test_a_completed_directory_is_typed_on_into(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_csvs_and_notes() as root:
             (root / "presets").mkdir()
             (root / "presets" / "mine.ontrail").write_text("./\n*.md\n", encoding="utf-8")
-            trail = self.run(root, "./pre", TAB, TAB, ENTER, pace=0.1)
+            trail = self.run_init_with_keys(root, "./pre", TAB, TAB, ENTER, pace=0.1)
             assert list(trail.ontrail) == ["./", "*.md"]
 
     def test_an_arrow_after_typing_returns_to_the_presets(self) -> None:
-        with self.workspace() as root:
-            trail = self.run(root, "missing", UP, ENTER)
-            assert list(trail.ontrail) == self.default()
+        with self.project_with_csvs_and_notes() as root:
+            trail = self.run_init_with_keys(root, "missing", UP, ENTER)
+            assert list(trail.ontrail) == self.default_preset_lines()
 
     def test_reinitializing_starts_from_the_default_preset(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_csvs_and_notes() as root:
             (root / ".ontrail").write_text("# mine\n./\n*.md\n", encoding="utf-8")
             first = Trail(root)
             ignored = "# mine\n.*\n*.tmp\n"
             (root / ".offtrail").write_text(ignored, encoding="utf-8")
             events = len(first.events)
-            trail = self.run(root / "folder", ENTER)
+            trail = self.run_init_with_keys(root / "folder", ENTER)
             assert trail.dir == root / ".trail"
             assert trail.id == first.id
             assert len(trail.events) >= events
@@ -159,19 +159,19 @@ class TestInit:
             assert root / "notes.md" in trail.assets
 
     def test_reinitializing_keeps_the_projects_ontrail_when_it_is_named(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_csvs_and_notes() as root:
             mine = "# mine\n./\n*.md\nfolder/*.csv\n"
             (root / ".ontrail").write_text(mine, encoding="utf-8")
             Trail(root)
-            trail = self.run(root, ".ontrail", ENTER)
+            trail = self.run_init_with_keys(root, ".ontrail", ENTER)
             assert (root / ".ontrail").read_text(encoding="utf-8") == mine
             # its anchored lines belong to this project, so nothing is reported as imported
             assert not trail.ontrail.warnings
 
     def test_an_interrupt_writes_nothing(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_csvs_and_notes() as root:
             with pytest.raises(KeyboardInterrupt):
-                self.run(root, INTERRUPT)
+                self.run_init_with_keys(root, INTERRUPT)
             assert not (root / ".trail").exists()
             assert not (root / ".ontrail").exists()
             assert not (root / ".offtrail").exists()

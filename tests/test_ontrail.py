@@ -16,7 +16,8 @@ from trail.rule import Rule
 class TestOnTrail:
     @staticmethod
     @contextmanager
-    def workspace() -> Iterator[Path]:
+    def project_with_premade_ontrail() -> Iterator[Path]:
+        """Yield a project that takes `*.csv`, with nested and hidden CSVs."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             (root / '.ontrail').write_text('# premade\n./\n*.csv\n', encoding='utf-8')
@@ -29,7 +30,7 @@ class TestOnTrail:
             yield root
 
     def test_instantiation_tracks_the_files_the_rules_take(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
             assert root / 'top.csv' in trail.assets
             # patterns and paths are both lowercased to match
@@ -38,7 +39,7 @@ class TestOnTrail:
             assert root / '.hidden' / 'secret.csv' not in trail.assets
 
     def test_scanning_is_idempotent_and_survives_reload(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
             assert trail.assets.scan() == ()
             events = len(trail.events)
@@ -47,14 +48,14 @@ class TestOnTrail:
             assert root / 'top.csv' in reloaded.assets
 
     def test_untracked_files_stay_untracked(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
             trail.offtrail(root / 'top.csv')
             assert trail.assets.scan() == ()
             assert root / 'top.csv' not in Trail(root).assets
 
     def test_calls_change_assets_without_editing_rules(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
             ontrail = trail.ontrail
             offtrail = trail.offtrail
@@ -79,7 +80,7 @@ class TestOnTrail:
             assert not hasattr(trail, 'untrack')
 
     def test_adding_a_rule_tracks_existing_files(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
             assert trail.ontrail.add('txt') == ['*.txt']
             assert root / 'notes.txt' in trail.assets
@@ -89,7 +90,7 @@ class TestOnTrail:
             )
 
     def test_adding_an_existing_rule_does_nothing(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
             events = len(trail.events)
             assert trail.ontrail.add('csv', '.csv', '**/*.csv') == []
@@ -97,7 +98,7 @@ class TestOnTrail:
             assert list(trail.ontrail) == ['./', '*.csv']
 
     def test_removing_a_rule_is_not_retroactive(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
             with pytest.warns(UserWarning, match="leaves 2 assets tracked; offtrail removes them"):
                 assert trail.ontrail.remove('.csv') == ['*.csv']
@@ -108,7 +109,7 @@ class TestOnTrail:
             assert trail.assets.scan() == ()
 
     def test_a_change_to_the_rules_rebuilds_the_dirs(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
             assert list(trail.dirs.path2entry) == [root]
             assert list(trail.scopes) == ['*.csv']
@@ -120,13 +121,13 @@ class TestOnTrail:
             assert (root / '.ontrail').read_text(encoding='utf-8') == '# premade\n./\n'
 
     def test_adding_a_hidden_directory_walks_it(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
             assert trail.ontrail.add('.hidden/') == ['.hidden/']
             assert root / '.hidden' / 'secret.csv' in trail.assets
 
     def test_adding_one_dirasset_tracks_it(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             cube = root / 'folder' / 'cube.zarr'
             cube.mkdir()
             (cube / 'zarr.json').write_text('{}', encoding='utf-8')
@@ -137,7 +138,7 @@ class TestOnTrail:
             assert not trail.ontrail.warnings
 
     def test_a_dir_outside_the_project_can_be_added(self) -> None:
-        with self.workspace() as root, TemporaryDirectory() as elsewhere:
+        with self.project_with_premade_ontrail() as root, TemporaryDirectory() as elsewhere:
             outside = Path(elsewhere).resolve()
             (outside / 'far.csv').write_text('a\n', encoding='utf-8')
             (outside / 'far.txt').write_text('a\n', encoding='utf-8')
@@ -154,7 +155,7 @@ class TestOnTrail:
 
     def test_created_file_beside_a_tracked_asset_is_taken(self) -> None:
         async def run() -> None:
-            with self.workspace() as root:
+            with self.project_with_premade_ontrail() as root:
                 trail = Trail(root)
                 assert trail.watchdog.session.start()
                 created = root / 'created.csv'
@@ -176,7 +177,7 @@ class TestOnTrail:
 
     def test_a_root_takes_in_only_the_files_its_rules_take(self) -> None:
         async def run() -> None:
-            with self.workspace() as root:
+            with self.project_with_premade_ontrail() as root:
                 trail = Trail(root)
                 folder = root / 'folder'
                 assert trail.watchdog.session.start()
@@ -234,7 +235,7 @@ class TestOnTrail:
             assert product / 'manifest.safe' not in trail.assets
 
     def test_a_new_trail_copies_the_default_preset(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             (root / '.ontrail').unlink()
             trail = Trail(root)
             default = (PRESETS / 'default.txt').read_text(encoding='utf-8')
@@ -244,7 +245,7 @@ class TestOnTrail:
             assert not trail.ontrail.warnings
 
     def test_a_new_trail_copies_rules_from_a_path(self) -> None:
-        with self.workspace() as root, TemporaryDirectory() as elsewhere:
+        with self.project_with_premade_ontrail() as root, TemporaryDirectory() as elsewhere:
             (root / '.ontrail').unlink()
             source = Path(elsewhere) / 'mine.ontrail'
             source.write_text('./\n*.txt\ndata/*.png\n', encoding='utf-8')
@@ -257,25 +258,25 @@ class TestOnTrail:
             assert ":3: 'data/*.png' was imported" in warning
 
     def test_an_existing_ontrail_is_not_overwritten(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             Trail(root, ontrail='default')
             assert (root / '.ontrail').read_text(encoding='utf-8') == '# premade\n./\n*.csv\n'
 
     def test_a_reopened_trail_does_not_copy_a_preset(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             (root / '.ontrail').unlink()
             Trail(root, ontrail=None)
             Trail(root)
             assert not (root / '.ontrail').exists()
 
     def test_an_unknown_preset_is_refused(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             (root / '.ontrail').unlink()
             with pytest.raises(FileNotFoundError, match='default'):
                 Trail(root, ontrail='nonexistent')
 
     def test_comments_survive_edits(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_premade_ontrail() as root:
             path = root / '.ontrail'
             path.write_text('# data\n./\n\n# tables\n*.csv\n', encoding='utf-8')
             trail = Trail(root)
@@ -291,7 +292,8 @@ class TestOnTrail:
 class TestWarnings:
     @staticmethod
     @contextmanager
-    def trail(text: str) -> Iterator[tuple[Trail, Path]]:
+    def open_trail_with_ontrail_text(text: str) -> Iterator[tuple[Trail, Path]]:
+        """Yield a Trail with `text` as `.ontrail`, beside `data/` and `cube.zarr/`."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             (root / 'data').mkdir()
@@ -300,7 +302,7 @@ class TestWarnings:
             yield Trail(root), root
 
     def test_a_directory_without_its_slash(self) -> None:
-        with self.trail('./\ndata\n./data\n*.csv\n') as (trail, root):
+        with self.open_trail_with_ontrail_text('./\ndata\n./data\n*.csv\n') as (trail, root):
             warnings = trail.ontrail.warnings
             assert len(warnings) == 2
             assert warnings[0].startswith(f"{root / '.ontrail'}:2: 'data' names a directory")
@@ -308,25 +310,27 @@ class TestWarnings:
             assert warnings[1].startswith(f"{root / '.ontrail'}:3: './data' names a directory")
 
     def test_a_dirasset_line_draws_no_slash_warning(self) -> None:
-        with self.trail('./\ncube.zarr\n./cube.zarr\n*.csv\n') as (trail, root):
+        with self.open_trail_with_ontrail_text(
+            './\ncube.zarr\n./cube.zarr\n*.csv\n',
+        ) as (trail, root):
             assert trail.ontrail.warnings == []
             assert trail.assets[root / 'cube.zarr'].is_directory
 
     def test_a_line_that_does_not_parse(self) -> None:
-        with self.trail('# x\n./\n!\n*.csv\n') as (trail, root):
+        with self.open_trail_with_ontrail_text('# x\n./\n!\n*.csv\n') as (trail, root):
             [warning] = trail.ontrail.warnings
             assert warning.startswith(f"{root / '.ontrail'}:3: Not a rule")
             # the rest of the file still applies
             assert list(trail.scopes) == ['*.csv']
 
     def test_a_root_naming_a_container(self) -> None:
-        with self.trail('./\ncube.zarr/\n') as (trail, root):
+        with self.open_trail_with_ontrail_text('./\ncube.zarr/\n') as (trail, root):
             [warning] = trail.ontrail.warnings
             assert "'cube.zarr/' names a directory asset" in warning
             assert list(trail.dirs.path2entry) == [root]
 
     def test_a_root_naming_a_tracked_directory(self) -> None:
-        with self.trail('./\ndata/\n') as (trail, root):
+        with self.open_trail_with_ontrail_text('./\ndata/\n') as (trail, root):
             assert list(trail.dirs.path2entry) == [root, root / 'data']
             trail.ontrail(root / 'data')
             [warning] = trail.ontrail.warnings
@@ -334,7 +338,9 @@ class TestWarnings:
             assert list(trail.dirs.path2entry) == [root]
 
     def test_well_formed_rules_raise_nothing(self) -> None:
-        with self.trail('./\n*.csv\ndata/\ndata/*.png\n!data/tmp_*\n') as (trail, _):
+        with self.open_trail_with_ontrail_text(
+            './\n*.csv\ndata/\ndata/*.png\n!data/tmp_*\n',
+        ) as (trail, _):
             assert trail.ontrail.warnings == []
 
 

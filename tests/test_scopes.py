@@ -14,21 +14,23 @@ from trail.dir import build, match
 PROJECT = Path('/home/user/project')
 
 
-def decide(
+def rule_line_deciding_path(
         lines: Sequence[str],
         path: Path,
         project: Path = PROJECT,
 ) -> str | None:
+    """The line of `lines` that decides whether `path` is tracked, or None."""
     dirs, scopes = build(lines, project)
     return match(path, dirs, scopes)
 
 
-def tracks(
+def is_path_tracked_by_rules(
         lines: Sequence[str],
         path: Path,
         project: Path = PROJECT,
 ) -> bool:
-    line = decide(lines, path, project)
+    """The rules in `lines` track `path`."""
+    line = rule_line_deciding_path(lines, path, project)
     return (
         line is not None
         and not line.startswith('!')
@@ -39,58 +41,61 @@ class TestMatching:
     """The matching table of `notes/scopes-refactor-review.md` §8."""
 
     def test_a_root_scope_applies_beneath_a_root(self) -> None:
-        assert decide(['./', '*.csv'], PROJECT / 'a.csv') == '*.csv'
-        assert decide(['./', '*.csv'], PROJECT / 'deep' / 'er' / 'a.csv') == '*.csv'
+        assert rule_line_deciding_path(['./', '*.csv'], PROJECT / 'a.csv') == '*.csv'
+        assert rule_line_deciding_path(
+            ['./', '*.csv'],
+            PROJECT / 'deep' / 'er' / 'a.csv',
+        ) == '*.csv'
 
     def test_a_root_scope_does_not_apply_in_a_dir_that_is_not_a_root(self) -> None:
         lines = ['./', '*.csv', '/mnt/data/*.tif']
-        assert not tracks(lines, Path('/mnt/data/a.csv'))
-        assert tracks(lines, Path('/mnt/data/a.tif'))
+        assert not is_path_tracked_by_rules(lines, Path('/mnt/data/a.csv'))
+        assert is_path_tracked_by_rules(lines, Path('/mnt/data/a.tif'))
 
     def test_a_dir_scope_takes_only_direct_children(self) -> None:
-        assert not tracks(['/mnt/data/*.tif'], Path('/mnt/data/raw/b.tif'))
+        assert not is_path_tracked_by_rules(['/mnt/data/*.tif'], Path('/mnt/data/raw/b.tif'))
 
     def test_a_double_star_reaches_any_depth_and_none(self) -> None:
         lines = ['/mnt/data/**/*.tif']
-        assert tracks(lines, Path('/mnt/data/raw/b.tif'))
-        assert tracks(lines, Path('/mnt/data/b.tif'))
+        assert is_path_tracked_by_rules(lines, Path('/mnt/data/raw/b.tif'))
+        assert is_path_tracked_by_rules(lines, Path('/mnt/data/b.tif'))
 
     def test_a_dir_scope_decides_before_the_root_scopes(self) -> None:
         lines = ['./', '*.csv', '!outputs/**']
-        assert decide(lines, PROJECT / 'outputs' / 'a.csv') == '!outputs/**'
-        assert not tracks(lines, PROJECT / 'outputs' / 'a.csv')
+        assert rule_line_deciding_path(lines, PROJECT / 'outputs' / 'a.csv') == '!outputs/**'
+        assert not is_path_tracked_by_rules(lines, PROJECT / 'outputs' / 'a.csv')
 
     def test_the_last_matching_line_of_a_dir_wins(self) -> None:
         path = PROJECT / 'outputs' / 'final_1.png'
-        assert tracks(['!outputs/**', 'outputs/final_*.png'], path)
-        assert not tracks(['outputs/final_*.png', '!outputs/**'], path)
+        assert is_path_tracked_by_rules(['!outputs/**', 'outputs/final_*.png'], path)
+        assert not is_path_tracked_by_rules(['outputs/final_*.png', '!outputs/**'], path)
 
     def test_a_home_scope_is_anchored(self) -> None:
         lines = ['~/Downloads/prefix_*.png']
         downloads = Path.home() / 'Downloads'
-        assert tracks(lines, downloads / 'prefix_a.png')
-        assert not tracks(lines, downloads / 'sub' / 'prefix_b.png')
+        assert is_path_tracked_by_rules(lines, downloads / 'prefix_a.png')
+        assert not is_path_tracked_by_rules(lines, downloads / 'sub' / 'prefix_b.png')
 
     def test_a_dir_outside_the_project(self) -> None:
         lines = ['../dir/*.png']
         assert list(build(lines, PROJECT)[0]) == [Path('/home/user/dir')]
-        assert tracks(lines, Path('/home/user/dir/a.png'))
-        assert not tracks(lines, PROJECT / 'a.png')
+        assert is_path_tracked_by_rules(lines, Path('/home/user/dir/a.png'))
+        assert not is_path_tracked_by_rules(lines, PROJECT / 'a.png')
 
     def test_case_is_ignored_on_both_sides(self) -> None:
-        assert tracks(['./', '*.csv'], PROJECT / 'A.CSV')
-        assert tracks(['./', '*.CSV'], PROJECT / 'a.csv')
-        assert tracks(['Data/*.PNG'], PROJECT / 'Data' / 'b.png')
+        assert is_path_tracked_by_rules(['./', '*.csv'], PROJECT / 'A.CSV')
+        assert is_path_tracked_by_rules(['./', '*.CSV'], PROJECT / 'a.csv')
+        assert is_path_tracked_by_rules(['Data/*.PNG'], PROJECT / 'Data' / 'b.png')
 
     def test_dot_star_takes_every_top_level_file(self) -> None:
         lines = ['./*']
-        assert tracks(lines, PROJECT / 'notes.ipynb')
-        assert tracks(lines, PROJECT / '.env')
-        assert not tracks(lines, PROJECT / 'data' / 'a.csv')
+        assert is_path_tracked_by_rules(lines, PROJECT / 'notes.ipynb')
+        assert is_path_tracked_by_rules(lines, PROJECT / '.env')
+        assert not is_path_tracked_by_rules(lines, PROJECT / 'data' / 'a.csv')
 
     def test_nothing_outside_a_dir_is_tracked(self) -> None:
-        assert decide(['./', '*.csv'], Path('/elsewhere/a.csv')) is None
-        assert decide(['*.csv'], PROJECT / 'a.csv') is None
+        assert rule_line_deciding_path(['./', '*.csv'], Path('/elsewhere/a.csv')) is None
+        assert rule_line_deciding_path(['*.csv'], PROJECT / 'a.csv') is None
 
 
 class TestRoots:
@@ -103,32 +108,33 @@ class TestRoots:
         '.env',
     )
 
-    def tracked(self, lines: Sequence[str]) -> list[str]:
+    def tracked_file_names(self, lines: Sequence[str]) -> list[str]:
+        """The names in `self.files` that the rules in `lines` track."""
         return [
             name
             for name in self.files
-            if tracks(lines, PROJECT / name)
+            if is_path_tracked_by_rules(lines, PROJECT / name)
         ]
 
     def test_a_root_versus_every_top_level_file(self) -> None:
-        assert self.tracked(['./', '*.csv']) == ['a.csv', 'data/a.csv']
-        assert self.tracked(['./*', '*.csv']) == ['a.csv', 'notes.ipynb', '.env']
+        assert self.tracked_file_names(['./', '*.csv']) == ['a.csv', 'data/a.csv']
+        assert self.tracked_file_names(['./*', '*.csv']) == ['a.csv', 'notes.ipynb', '.env']
 
     def test_a_dir_takes_the_root_scopes_only_with_its_root_rule(self) -> None:
         directory = Path('/dir')
         without = ['*.csv', '/dir/*.png']
-        assert not tracks(without, directory / 'a.csv')
-        assert tracks(without, directory / 'a.png')
+        assert not is_path_tracked_by_rules(without, directory / 'a.csv')
+        assert is_path_tracked_by_rules(without, directory / 'a.png')
         rooted = ['*.csv', '/dir/', '/dir/*.png']
-        assert tracks(rooted, directory / 'a.csv')
-        assert tracks(rooted, directory / 'a.png')
+        assert is_path_tracked_by_rules(rooted, directory / 'a.csv')
+        assert is_path_tracked_by_rules(rooted, directory / 'a.png')
 
     def test_a_subtree_is_taken_out_and_partly_back_in(self) -> None:
         lines = ['./', '*.csv', '!data/images/**', 'data/images/*.png']
-        assert tracks(lines, PROJECT / 'a.csv')
-        assert tracks(lines, PROJECT / 'data' / 'a.csv')
-        assert not tracks(lines, PROJECT / 'data' / 'images' / 'a.csv')
-        assert tracks(lines, PROJECT / 'data' / 'images' / 'a.png')
+        assert is_path_tracked_by_rules(lines, PROJECT / 'a.csv')
+        assert is_path_tracked_by_rules(lines, PROJECT / 'data' / 'a.csv')
+        assert not is_path_tracked_by_rules(lines, PROJECT / 'data' / 'images' / 'a.csv')
+        assert is_path_tracked_by_rules(lines, PROJECT / 'data' / 'images' / 'a.png')
 
 
 class TestCompletion:

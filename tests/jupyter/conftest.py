@@ -12,12 +12,13 @@ from trail.jupyter.server import JSON, Secret, Server
 MAP_SCHEMA = 'https://schema.jupytergis.org/events/test/v1'
 
 
-def map_message(
+def map_event_json(
         verb: str = 'opened',
         path: str | None = 'map.jGIS',
         subject: str = '42',
         **extra: object,
 ) -> str:
+    """The JSON text of an event about a map with the schema `events/test/v1`."""
     payload = dict(
         schema_id=MAP_SCHEMA,
         subject=subject,
@@ -29,11 +30,12 @@ def map_message(
     return out
 
 
-def receive(
+def receive_and_record(
         server: Server,
         text: str,
         at: float | None = None,
 ) -> Message | None:
+    """Parse `text` as a message from `server`. Record it unless it parses to None."""
     message = Message.from_text(server, text, at=at)
     if message is not None:
         message.record()
@@ -42,6 +44,7 @@ def receive(
 
 @pytest.fixture
 def trail(tmp_path: Path) -> Trail:
+    """A Trail on `tmp_path` that holds `map.jGIS` and tracks `*.jgis`."""
     (tmp_path / '.ontrail').write_text('./\n*.jgis\n', encoding='utf-8')
     (tmp_path / 'map.jGIS').write_text('{}', encoding='utf-8')
     out = Trail(tmp_path)
@@ -50,6 +53,7 @@ def trail(tmp_path: Path) -> Trail:
 
 @pytest.fixture
 def server(trail: Trail) -> Server:
+    """A Server rooted at the project folder. Nothing listens on its URL."""
     info = JSON(
         url='http://localhost:8888/',
         root=trail.dir.parent,

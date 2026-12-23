@@ -18,7 +18,7 @@ from trail.event import AddAssetEvent, Event, WatchdogEvent
 from trail.watchdog import Arrival
 
 
-class StubLoop:
+class LoopThatCountsWakeups:
     """Stands in for the loop a session wakes, and counts the wakeups."""
 
     def __init__(self) -> None:
@@ -38,7 +38,7 @@ class TestSession:
 
     @staticmethod
     @contextmanager
-    def workspace() -> Iterator[Path]:
+    def folder_with_three_csvs() -> Iterator[Path]:
         """Yield a temporary folder that holds `a.csv`, `b.csv` and `c.csv`."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -47,14 +47,14 @@ class TestSession:
             yield root
 
     @staticmethod
-    async def until(predicate: Callable[[], bool]) -> None:
+    async def wait_until(predicate: Callable[[], bool]) -> None:
         """Wait until `predicate()` is true. Raise TimeoutError after 5 seconds."""
         async with asyncio.timeout(5):
             while not predicate():
                 await asyncio.sleep(0.01)
 
     @staticmethod
-    def deletions(events: list[Event]) -> list[Event]:
+    def deletion_events(events: list[Event]) -> list[Event]:
         """The watchdog events that report a deletion."""
         return [
             event
@@ -64,12 +64,12 @@ class TestSession:
         ]
 
     def test_an_event_is_stamped_when_it_arrives(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             csv = root / 'a.csv'
             trail = Trail(root, ontrail=None)
             entry = trail.ontrail(csv)
             session = trail.watchdog.session
-            session.prepare(StubLoop())
+            session.prepare(LoopThatCountsWakeups())
             moment = datetime(2026, 1, 2, 3, 4, 5, 678000, UTC)
             arrival = Arrival(at=moment.timestamp(), event=FileOpenedEvent(str(csv)))
             session.put(arrival)
@@ -81,9 +81,9 @@ class TestSession:
             assert event.timestamp == moment
 
     def test_one_wakeup_carries_a_burst(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             trail = Trail(root, ontrail=None)
-            loop = StubLoop()
+            loop = LoopThatCountsWakeups()
             session = trail.watchdog.session
             session.prepare(loop)
             for _ in range(100):
@@ -99,7 +99,7 @@ class TestSession:
 
     @pytest.mark.parametrize('offtrail', ['', '.*\n!.hidden/\n'])
     def test_new_files_in_an_included_hidden_folder_are_seen(self, offtrail: str) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             (root / '.ontrail').write_text('./\n*.csv\n', encoding='utf-8')
             (root / '.offtrail').write_text(offtrail, encoding='utf-8')
             hidden = root / '.hidden'
@@ -110,12 +110,12 @@ class TestSession:
                 trail = Trail(root)
                 async with trail.watchdog.session:
                     csv.write_text('new\n', encoding='utf-8')
-                    await self.until(lambda: csv in trail.assets)
+                    await self.wait_until(lambda: csv in trail.assets)
 
             asyncio.run(run())
 
     def test_changing_offtrail_updates_the_live_directory_filter(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             (root / '.ontrail').write_text('./\n*.csv\n', encoding='utf-8')
             hidden = root / '.hidden'
             hidden.mkdir()
@@ -126,12 +126,12 @@ class TestSession:
                 async with trail.watchdog.session:
                     trail.offtrail.add('!.hidden/')
                     csv.write_text('new\n', encoding='utf-8')
-                    await self.until(lambda: csv in trail.assets)
+                    await self.wait_until(lambda: csv in trail.assets)
 
             asyncio.run(run())
 
     def test_ignored_folders_keep_events_for_explicitly_tracked_assets(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             ignored = root / 'ignored'
             ignored.mkdir()
             csv = ignored / 'explicit.csv'
@@ -143,7 +143,8 @@ class TestSession:
                 asset = trail.ontrail(csv)
                 previous = len(trail.events)
 
-                def modified() -> bool:
+                def is_asset_modification_logged() -> bool:
+                    """A `modified` event of `asset` is logged after `previous`."""
                     out = any(
                         isinstance(event, WatchdogEvent)
                         and event.event_type == 'modified'
@@ -154,12 +155,12 @@ class TestSession:
 
                 async with trail.watchdog.session:
                     csv.write_text('new\n', encoding='utf-8')
-                    await self.until(modified)
+                    await self.wait_until(is_asset_modification_logged)
 
             asyncio.run(run())
 
     def test_a_file_moved_out_of_an_ignored_directory_is_tracked(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             (root / '.ontrail').write_text('./\n*.csv\n', encoding='utf-8')
             hidden = root / '.hidden'
             hidden.mkdir()
@@ -167,7 +168,7 @@ class TestSession:
             source.write_text('new\n', encoding='utf-8')
             trail = Trail(root)
             session = trail.watchdog.session
-            session.prepare(StubLoop())
+            session.prepare(LoopThatCountsWakeups())
             session.publish()
             destination = root / 'moved.csv'
             source.rename(destination)
@@ -177,45 +178,45 @@ class TestSession:
             session.close()
 
     def test_a_session_left_running_ends_with_its_loop(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             csv = root / 'a.csv'
             trail = Trail(root, ontrail=None)
             trail.ontrail(csv)
             observers = []
 
-            async def leave() -> None:
-                # a script that never stops leaves its run behind when asyncio.run returns
+            async def start_session_and_never_stop_it() -> None:
+                """Start a run and never stop it, like a script without `stop`."""
                 assert trail.watchdog.session.start()
                 observers.append(trail.watchdog.session.observer)
 
-            asyncio.run(leave())
+            asyncio.run(start_session_and_never_stop_it())
             [left] = observers
             assert not left.is_alive()
             assert not trail.watchdog.session
             assert trail.lock.fd is None
 
-            async def reopen() -> None:
-                # the lock is free for another Trail in the same process
+            async def open_second_trail_and_stop_it() -> None:
+                """Open a second Trail, which needs the lock of the first run."""
                 other = Trail(trail.dir)
                 assert other.watchdog.session.is_active
                 await other.watchdog.session.stop()
 
-            asyncio.run(reopen())
+            asyncio.run(open_second_trail_and_stop_it())
 
             async def run() -> None:
                 assert trail.watchdog.session.start()
                 assert trail.watchdog.session.observer is not left
                 previous = len(trail.events)
                 csv.unlink()
-                await self.until(lambda: self.deletions(trail.events.select[previous:]))
+                await self.wait_until(lambda: self.deletion_events(trail.events.select[previous:]))
                 await asyncio.sleep(0.2)
                 await trail.watchdog.session.stop()
-                assert len(self.deletions(trail.events.select[previous:])) == 1
+                assert len(self.deletion_events(trail.events.select[previous:])) == 1
 
             asyncio.run(run())
 
     def test_nothing_after_stop_starts_a_session(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             (root / '.ontrail').write_text('./\n*.csv\n', encoding='utf-8')
 
             async def run() -> None:
@@ -240,7 +241,7 @@ class TestSession:
             asyncio.run(run())
 
     def test_stop_keeps_the_events_watchdog_already_read(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             paths = sorted(root.iterdir())
 
             async def run() -> None:
@@ -249,24 +250,25 @@ class TestSession:
                 session = trail.watchdog.session
                 handle = session.handler.handle
 
-                def slow(event: object) -> None:
+                def handle_after_delay(event: object) -> None:
+                    """Handle the event after 0.1 s."""
                     time.sleep(0.1)
                     handle(event)
 
                 # the first deletion is being handled when stop() begins, and the rest wait in
                 # watchdog's own queue
-                session.handler.handle = slow
+                session.handler.handle = handle_after_delay
                 previous = len(trail.events)
                 for path in paths:
                     path.unlink()
                 await asyncio.sleep(0.05)
                 await trail.watchdog.session.stop()
-                assert len(self.deletions(trail.events.select[previous:])) == 3
+                assert len(self.deletion_events(trail.events.select[previous:])) == 3
 
             asyncio.run(run())
 
     def test_a_handler_exception_does_not_stop_dispatch(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             first = root / 'a.csv'
             second = root / 'b.csv'
 
@@ -278,22 +280,25 @@ class TestSession:
                 handle = session.handler.handle
                 failed = []
 
-                def flaky(event: object) -> None:
+                def raise_once_then_handle(event: object) -> None:
+                    """Raise on the first event. Handle the later ones."""
                     if not failed:
                         failed.append(event)
                         raise RuntimeError('the handler broke')
                     handle(event)
 
-                session.handler.handle = flaky
+                session.handler.handle = raise_once_then_handle
                 previous = len(trail.events)
                 with warnings.catch_warnings(record=True) as caught:
                     warnings.simplefilter('always')
                     first.unlink()
-                    await self.until(lambda: bool(failed))
+                    await self.wait_until(lambda: bool(failed))
                     second.unlink()
-                    await self.until(lambda: self.deletions(trail.events.select[previous:]))
+                    await self.wait_until(
+                        lambda: self.deletion_events(trail.events.select[previous:]),
+                    )
                     await trail.watchdog.session.stop()
-                [deleted] = self.deletions(trail.events.select[previous:])
+                [deleted] = self.deletion_events(trail.events.select[previous:])
                 assert deleted.src_path == str(second)
                 assert any(
                     'the handler broke' in str(warning.message)
@@ -303,19 +308,20 @@ class TestSession:
             asyncio.run(run())
 
     def test_notifying_from_another_thread_wakes_a_watcher(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_three_csvs() as root:
             csv = root / 'a.csv'
 
             async def run() -> None:
                 trail = Trail()
                 watching = trail.events.watch(timeout=5)
 
-                async def wait() -> Event | None:
+                async def next_watched_event() -> Event | None:
+                    """The first event `watching` yields, or None if it ends."""
                     async for event in watching:
                         return event
                     return None
 
-                waiting = asyncio.create_task(wait())
+                waiting = asyncio.create_task(next_watched_event())
                 # the watcher is suspended on its flag before the other thread appends
                 await asyncio.sleep(0.05)
                 thread = threading.Thread(target=trail.ontrail, args=(csv,))

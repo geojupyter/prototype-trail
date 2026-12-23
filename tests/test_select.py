@@ -20,7 +20,8 @@ class TestSelect:
 
     @staticmethod
     @contextmanager
-    def session() -> Iterator[tuple[Trail, Path]]:
+    def trail_with_timed_events() -> Iterator[tuple[Trail, Path]]:
+        """Yield a Trail and its folder, with events a minute apart from 10:00 UTC."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             for name, size in (("a.csv", 1), ("b.csv", 10), ("c.csv", 100)):
@@ -37,25 +38,26 @@ class TestSelect:
             yield trail, root
 
     @staticmethod
-    def positions(
+    def positions_in_log(
         trail: Trail,
         selection: Events,
     ) -> list[int]:
+        """The log positions of the events in `selection`."""
         return [
             trail.events.ids.index(identifier)
             for identifier in selection.ids
         ]
 
     def test_a_slice_counts_the_way_python_counts(self) -> None:
-        with self.session() as (trail, _):
-            assert self.positions(trail, trail.events.select(":2")) == [0, 1]
-            assert self.positions(trail, trail.events.select("-2:")) == [3, 4]
-            assert self.positions(trail, trail.events.select("1::2")) == [1, 3]
-            assert self.positions(trail, trail.events.select[:]) == [0, 1, 2, 3, 4]
-            assert self.positions(trail, trail.events.select("")) == [0, 1, 2, 3, 4]
+        with self.trail_with_timed_events() as (trail, _):
+            assert self.positions_in_log(trail, trail.events.select(":2")) == [0, 1]
+            assert self.positions_in_log(trail, trail.events.select("-2:")) == [3, 4]
+            assert self.positions_in_log(trail, trail.events.select("1::2")) == [1, 3]
+            assert self.positions_in_log(trail, trail.events.select[:]) == [0, 1, 2, 3, 4]
+            assert self.positions_in_log(trail, trail.events.select("")) == [0, 1, 2, 3, 4]
 
     def test_a_selection_is_a_copy_sharing_the_parent(self) -> None:
-        with self.session() as (trail, _):
+        with self.trail_with_timed_events() as (trail, _):
             events = trail.events
             selection = events.select("-2:")
             assert type(selection) is Events
@@ -65,89 +67,92 @@ class TestSelect:
             assert selection.select[0] is events.select[3]
             assert len(events) == 5
             # the copy's own select is bound to it, so a selection can be selected from
-            assert self.positions(trail, selection.select(":1")) == [3]
+            assert self.positions_in_log(trail, selection.select(":1")) == [3]
 
     def test_every_term_names_its_field(self) -> None:
-        with self.session() as (trail, root):
+        with self.trail_with_timed_events() as (trail, root):
             events = trail.events
             event = events.select[1]
             first = events.select[0].entry
-            assert self.positions(trail, events.select(f"id={event.id}")) == [1]
+            assert self.positions_in_log(trail, events.select(f"id={event.id}")) == [1]
             # the asset is held by reference, and compares by its id
-            assert self.positions(trail, events.select(f"entry={first.id}")) == [0, 3]
-            assert self.positions(trail, events.select(f"path={root / 'a.csv'}")) == [0, 3, 4]
+            assert self.positions_in_log(trail, events.select(f"entry={first.id}")) == [0, 3]
+            assert self.positions_in_log(
+                trail,
+                events.select(f"path={root / 'a.csv'}"),
+            ) == [0, 3, 4]
             # an id matches whole, not by prefix
             assert not events.select(f"id={event.id[:8]}")
             with pytest.raises(ValueError, match="not a comparison"):
                 events.select(str(root / "a.csv"))
 
     def test_quotes_and_lines_split_the_way_a_shell_splits_them(self) -> None:
-        with self.session() as (trail, root):
+        with self.trail_with_timed_events() as (trail, root):
             spaced = root / "d (e).csv"
             spaced.write_text("x", encoding="utf-8")
             trail.ontrail(spaced)
             events = trail.events
-            assert self.positions(trail, events.select(f"path='{spaced}'")) == [5]
-            assert self.positions(trail, events.select(f'"path={spaced}"')) == [5]
+            assert self.positions_in_log(trail, events.select(f"path='{spaced}'")) == [5]
+            assert self.positions_in_log(trail, events.select(f'"path={spaced}"')) == [5]
             multiline = f"""
                 path={root / "b.csv"}
                 or path={root / "c.csv"}
             """
-            assert self.positions(trail, events.select(multiline)) == [1, 2]
+            assert self.positions_in_log(trail, events.select(multiline)) == [1, 2]
 
     def test_or_pools_what_either_side_selects(self) -> None:
-        with self.session() as (trail, root):
+        with self.trail_with_timed_events() as (trail, root):
             events = trail.events
             a = root / "a.csv"
             b = root / "b.csv"
             either = events.select(f"path={a} or path={b}")
-            assert self.positions(trail, either) == [0, 1, 3, 4]
+            assert self.positions_in_log(trail, either) == [0, 1, 3, 4]
             first = events.select[0].id
             last = events.select[4].id
-            assert self.positions(trail, events.select(f"id={first} or id={last}")) == [0, 4]
+            assert self.positions_in_log(trail, events.select(f"id={first} or id={last}")) == [0, 4]
 
     def test_not_and_parentheses(self) -> None:
-        with self.session() as (trail, root):
+        with self.trail_with_timed_events() as (trail, root):
             events = trail.events
             a = root / "a.csv"
             b = root / "b.csv"
             last = events.select[4].id
-            assert self.positions(trail, events.select(f"not path={a}")) == [1, 2]
+            assert self.positions_in_log(trail, events.select(f"not path={a}")) == [1, 2]
             neither = events.select(f"not (path={a} or path={b})")
-            assert self.positions(trail, neither) == [2]
+            assert self.positions_in_log(trail, neither) == [2]
             written = events.select(f"path={a} and not id={last}")
-            assert self.positions(trail, written) == [0, 3]
-            assert self.positions(trail, events.select("((-1:))")) == [4]
+            assert self.positions_in_log(trail, written) == [0, 3]
+            assert self.positions_in_log(trail, events.select("((-1:))")) == [4]
 
     def test_and_binds_tighter_than_or(self) -> None:
-        with self.session() as (trail, root):
+        with self.trail_with_timed_events() as (trail, root):
             events = trail.events
             a = root / "a.csv"
             b = root / "b.csv"
             c = root / "c.csv"
             ungrouped = events.select(f"path={b} or path={a} -1:")
-            assert self.positions(trail, ungrouped) == [1, 4]
+            assert self.positions_in_log(trail, ungrouped) == [1, 4]
             grouped = events.select(f"(path={b} or path={a}) -1:")
-            assert self.positions(trail, grouped) == [4]
+            assert self.positions_in_log(trail, grouped) == [4]
             juxtaposed = events.select(f"path={b} or path={c} path={a}")
-            assert self.positions(trail, juxtaposed) == [1]
+            assert self.positions_in_log(trail, juxtaposed) == [1]
 
     def test_terms_side_by_side_chain_in_the_order_written(self) -> None:
-        with self.session() as (trail, root):
+        with self.trail_with_timed_events() as (trail, root):
             events = trail.events
             a = root / "a.csv"
             b = root / "b.csv"
             both = f"(path={a} or path={b})"
-            assert self.positions(trail, events.select(f"{both} -2:")) == [3, 4]
-            assert self.positions(trail, events.select(f"-4: path={b}")) == [1]
+            assert self.positions_in_log(trail, events.select(f"{both} -2:")) == [3, 4]
+            assert self.positions_in_log(trail, events.select(f"-4: path={b}")) == [1]
             assert not events.select(f"-3: path={b}")
-            assert self.positions(trail, events.select("not -2:")) == [0, 1, 2]
+            assert self.positions_in_log(trail, events.select("not -2:")) == [0, 1, 2]
             identifier = events.select[4].id
-            assert self.positions(trail, events.select(f"id={identifier} path={a}")) == [4]
+            assert self.positions_in_log(trail, events.select(f"id={identifier} path={a}")) == [4]
             assert not events.select(f"id={identifier} and path={b}")
 
     def test_a_malformed_expression_says_where(self) -> None:
-        with self.session() as (trail, root):
+        with self.trail_with_timed_events() as (trail, root):
             events = trail.events
             a = root / "a.csv"
             with pytest.raises(ValueError, match="unclosed"):
@@ -162,42 +167,45 @@ class TestSelect:
                 events.select("nowhere")
 
     def test_comparisons_coerce_to_what_the_field_holds(self) -> None:
-        with self.session() as (trail, root):
+        with self.trail_with_timed_events() as (trail, root):
             events = trail.events
             # the removal holds no size, so no ordering holds for it
-            assert self.positions(trail, events.select("st_size>=10")) == [1, 2]
-            assert self.positions(trail, events.select("st_size<10")) == [0, 4]
-            assert self.positions(trail, events.select("is_directory=false")) == [0, 1, 2, 4]
-            assert self.positions(trail, events.select(f"path!={root / 'a.csv'}")) == [1, 2]
+            assert self.positions_in_log(trail, events.select("st_size>=10")) == [1, 2]
+            assert self.positions_in_log(trail, events.select("st_size<10")) == [0, 4]
+            assert self.positions_in_log(trail, events.select("is_directory=false")) == [0, 1, 2, 4]
+            assert self.positions_in_log(trail, events.select(f"path!={root / 'a.csv'}")) == [1, 2]
             # `!=` negates `=`, so an event without the field is kept
-            assert self.positions(trail, events.select("event_type!=opened")) == [0, 1, 2, 3, 4]
+            assert self.positions_in_log(
+                trail,
+                events.select("event_type!=opened"),
+            ) == [0, 1, 2, 3, 4]
             with pytest.raises(ValueError):
                 events.select("st_size<big")
 
     def test_cls_holds_for_the_class_and_its_bases(self) -> None:
-        with self.session() as (trail, _):
+        with self.trail_with_timed_events() as (trail, _):
             events = trail.events
-            assert self.positions(trail, events.select("cls=AddAssetEvent")) == [0, 1, 2, 4]
-            assert self.positions(trail, events.select("cls=RemoveAssetEvent")) == [3]
-            assert self.positions(trail, events.select("cls!=AddAssetEvent")) == [3]
+            assert self.positions_in_log(trail, events.select("cls=AddAssetEvent")) == [0, 1, 2, 4]
+            assert self.positions_in_log(trail, events.select("cls=RemoveAssetEvent")) == [3]
+            assert self.positions_in_log(trail, events.select("cls!=AddAssetEvent")) == [3]
             # as isinstance would, rather than the exact class
-            assert self.positions(trail, events.select("cls=Event")) == [0, 1, 2, 3, 4]
+            assert self.positions_in_log(trail, events.select("cls=Event")) == [0, 1, 2, 3, 4]
             assert not trail.assets.select("cls=Dir")
             assert len(trail.assets.select("cls=Asset")) == 3
             with pytest.raises(TypeError, match="only by = and !="):
                 events.select("cls<Event")
 
     def test_a_timestamp_reads_as_iso_or_as_the_repr_prints_it(self) -> None:
-        with self.session() as (trail, _):
+        with self.trail_with_timed_events() as (trail, _):
             events = trail.events
             moment = events.select[2].timestamp.isoformat()
-            assert self.positions(trail, events.select(f"timestamp>={moment}")) == [2, 3, 4]
+            assert self.positions_in_log(trail, events.select(f"timestamp>={moment}")) == [2, 3, 4]
             # a time alone is today's, in UTC, which is how the repr prints it
-            assert self.positions(trail, events.select("timestamp<10:02")) == [0, 1]
-            assert self.positions(trail, events.select("timestamp=10:03:00")) == [3]
+            assert self.positions_in_log(trail, events.select("timestamp<10:02")) == [0, 1]
+            assert self.positions_in_log(trail, events.select("timestamp=10:03:00")) == [3]
 
     def test_changing_a_selection_leaves_the_log_alone(self) -> None:
-        with self.session() as (trail, _):
+        with self.trail_with_timed_events() as (trail, _):
             events = trail.events
             history = events.jsonl.path.read_bytes()
             selection = events.select("-2:")
@@ -208,7 +216,7 @@ class TestSelect:
             assert len(events) == 5
 
     def test_assets_select_by_id_path_and_name(self) -> None:
-        with self.session() as (trail, root):
+        with self.trail_with_timed_events() as (trail, root):
             assets = trail.assets
             b = assets[root / "b.csv"]
             c = assets[root / "c.csv"]
@@ -224,7 +232,7 @@ class TestSelect:
             assert list(assets.select[-1:]) == [assets[root / "a.csv"]]
 
     def test_changing_an_assets_selection_leaves_the_collection_alone(self) -> None:
-        with self.session() as (trail, root):
+        with self.trail_with_timed_events() as (trail, root):
             assets = trail.assets
             b = root / "b.csv"
             selection = assets.select[:]

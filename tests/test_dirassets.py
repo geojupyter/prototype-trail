@@ -21,7 +21,8 @@ class TestDirAssets:
 
     @staticmethod
     @contextmanager
-    def workspace() -> Iterator[Path]:
+    def folder_with_zarr_cube_and_tables() -> Iterator[Path]:
+        """Yield a folder with `cube.zarr`, `table/part-0.csv` and `dataset.csv`."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             cube = root / 'cube.zarr'
@@ -35,10 +36,11 @@ class TestDirAssets:
             yield root
 
     @staticmethod
-    def children(
+    def names_matching_children(
             asset: DirAsset,
             names: list[str],
     ) -> list[str]:
+        """The names the asset's `children` pattern fully matches, ignoring case."""
         pattern = re.compile(asset.children, re.IGNORECASE)
         return [
             name
@@ -47,7 +49,7 @@ class TestDirAssets:
         ]
 
     def test_assets_add_records_files_and_datasets_with_their_rules(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_zarr_cube_and_tables() as root:
             trail = Trail(root, ontrail=None)
             requested = {
                 root / 'dataset.csv': None,
@@ -79,7 +81,7 @@ class TestDirAssets:
             assert list(trail.events) == events
 
     def test_a_tracked_directory_is_a_dirasset(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_zarr_cube_and_tables() as root:
             trail = Trail(root, ontrail=None)
             cube = trail.ontrail(root / 'cube.zarr')
             table = trail.ontrail(root / 'table')
@@ -93,7 +95,7 @@ class TestDirAssets:
             assert '    files: 3' in repr(cube)
 
     def test_a_dirasset_survives_a_reload(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_zarr_cube_and_tables() as root:
             trail = Trail(root, ontrail=None)
             cube = trail.ontrail(root / 'cube.zarr')
             csv = trail.ontrail(root / 'dataset.csv')
@@ -121,12 +123,12 @@ class TestDirAssets:
             '.DS_Store',
             'notes.md',
         ]
-        assert self.children(zarr, names + leftovers) == names
+        assert self.names_matching_children(zarr, names + leftovers) == names
 
         n5 = DirAsset(path=Path('/data/cube.n5'))
         names = ['0', '17', 'attributes.json']
         leftovers = [f'attributes.json{PARTIAL}', '0.0']
-        assert self.children(n5, names + leftovers) == names
+        assert self.names_matching_children(n5, names + leftovers) == names
 
         gdb = DirAsset(path=Path('/data/roads.gdb'))
         names = [
@@ -150,7 +152,7 @@ class TestDirAssets:
             '_gdb.host.1234.5678.wr.lock',
             '_gdb.host.1234.5678.ed.lock',
         ]
-        assert self.children(gdb, names + leftovers) == names
+        assert self.names_matching_children(gdb, names + leftovers) == names
 
         safe = DirAsset(path=Path('/data/S2A_MSIL2A.SAFE'))
         names = [
@@ -169,14 +171,14 @@ class TestDirAssets:
             'MTD_MSIL2A.xml.aux.xml',
             '.DS_Store',
         ]
-        assert self.children(safe, names + leftovers) == names
+        assert self.names_matching_children(safe, names + leftovers) == names
 
         table = DirAsset(path=Path('/data/table'))
         assert table.children == EVERYTHING
-        assert self.children(table, leftovers) == leftovers
+        assert self.names_matching_children(table, leftovers) == leftovers
 
     def test_tracking_a_child_of_a_dirasset_is_refused(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_zarr_cube_and_tables() as root:
             cube = root / 'cube.zarr'
             trail = Trail(root, ontrail=None)
             # a directory whose suffix makes it a dirasset holds its children before it is tracked
@@ -192,7 +194,7 @@ class TestDirAssets:
             assert len(trail.assets) == 2
 
     def test_a_file_that_is_not_a_child_can_be_tracked(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_zarr_cube_and_tables() as root:
             cube = root / 'cube.zarr'
             notes = cube / 'notes.md'
             notes.write_text('a\n', encoding='utf-8')
@@ -203,7 +205,7 @@ class TestDirAssets:
             assert trail.assets[notes] is asset
 
     def test_tracking_a_directory_untracks_its_children(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_zarr_cube_and_tables() as root:
             table = root / 'table'
             trail = Trail(root, ontrail=None)
             part = trail.ontrail(table / 'part-0.csv')
@@ -221,7 +223,7 @@ class TestDirAssets:
             assert addition.path == str(table)
 
     def test_the_project_directory_cannot_be_tracked_whole(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_zarr_cube_and_tables() as root:
             trail = Trail(root, ontrail=None)
             for path in (root, root.parent):
                 with pytest.raises(ValueError, match='holds'):
@@ -231,7 +233,7 @@ class TestDirAssets:
             assert Trail().ontrail(root).is_directory
 
     def test_a_rule_inside_a_dirasset_tracks_no_chunk(self) -> None:
-        with self.workspace() as root:
+        with self.folder_with_zarr_cube_and_tables() as root:
             cube = root / 'cube.zarr'
             (root / '.ontrail').write_text('./\n*.json\n', encoding='utf-8')
             trail = Trail(root)

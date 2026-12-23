@@ -15,7 +15,8 @@ class TestEntries:
 
     @staticmethod
     @contextmanager
-    def workspace() -> Iterator[Path]:
+    def project_with_data_folder_and_new_csv() -> Iterator[Path]:
+        """Yield a project that tracks CSVs and `data/`: `data/a.csv` and `new.csv`."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             (root / '.ontrail').write_text('./\n*.csv\ndata/\n', encoding='utf-8')
@@ -25,7 +26,7 @@ class TestEntries:
             yield root
 
     def test_a_lookup_finds_either_kind_by_id_and_by_path(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_folder_and_new_csv() as root:
             trail = Trail(root)
             directory = trail.dirs[root / 'data']
             asset = trail.assets[root / 'new.csv']
@@ -36,7 +37,7 @@ class TestEntries:
             assert trail.entries[asset.id, root / 'data'] == (asset, directory)
 
     def test_a_key_that_is_neither_raises_or_gets_the_default(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_folder_and_new_csv() as root:
             trail = Trail(root)
             with pytest.raises(KeyError):
                 trail.entries['0' * 32]
@@ -46,7 +47,7 @@ class TestEntries:
             assert trail.entries.get(root / 'missing.csv', 'missing') == 'missing'
 
     def test_in_holds_for_an_entry_an_id_and_a_path(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_folder_and_new_csv() as root:
             trail = Trail(root)
             directory = trail.dirs[root / 'data']
             asset = trail.assets[root / 'new.csv']
@@ -59,7 +60,7 @@ class TestEntries:
             assert asset not in trail.entries
 
     def test_iteration_yields_the_dirs_then_the_assets(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_folder_and_new_csv() as root:
             trail = Trail(root)
             paths = [entry.path for entry in trail.entries]
             assert paths == [root, root / 'data', root / 'new.csv', root / 'data' / 'a.csv']
@@ -67,7 +68,7 @@ class TestEntries:
             assert repr(trail.entries).startswith('Entries (4)\n    0. Dir\n')
 
     def test_an_untracked_path_stays_untracked_after_a_reload(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_folder_and_new_csv() as root:
             csv = root / 'new.csv'
             trail = Trail(root)
             trail.offtrail(csv)
@@ -80,7 +81,7 @@ class TestEntries:
             assert csv not in restored.entries.untracked
 
     def test_metadata_is_the_trail_directory_and_the_files_of_rules(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_folder_and_new_csv() as root:
             trail = Trail(root)
             assert trail.entries.is_metadata(root / '.trail')
             assert trail.entries.is_metadata(root / '.trail' / 'events.jsonl')

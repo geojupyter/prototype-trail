@@ -9,13 +9,18 @@ from trail.event import Event
 
 
 class Block(Detailed):
+    """A record with a name, a list and an empty list, shown as a block."""
+
     def details(self) -> Iterator[tuple[str, object]]:
+        """The name, the list and the empty list."""
         yield 'name', 'roads'
         yield 'tables', ['roads', 'bridges']
         yield 'empty', []
 
 
 class Inline(Block):
+    """`Block` shown on one line."""
+
     layout: ClassVar[str] = 'inline'
 
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 
 import pytest
 from tornado.httpserver import HTTPServer
@@ -11,7 +12,7 @@ from tornado.websocket import WebSocketHandler
 
 from trail import Trail
 
-from .conftest import map_message
+from .conftest import map_event_json
 
 
 @pytest.mark.parametrize('refused', [False, True])
@@ -22,10 +23,11 @@ def test_websocket_auth_delivery_reconnect_and_shutdown(
     requests = []
     sockets = []
 
-    class Feed(WebSocketHandler):
+    class TokenCheckingEventFeed(WebSocketHandler):
         """An event feed that checks the token and sends one map message."""
 
         def prepare(self) -> None:
+            """Record the request. Reject a wrong token, or any if `refused`."""
             requests.append(self.request)
             expected = 'token test-token'
             if (
@@ -35,16 +37,18 @@ def test_websocket_auth_delivery_reconnect_and_shutdown(
                 raise HTTPError(403)
 
         def open(self) -> None:
+            """Record the socket and send one map event."""
             sockets.append(self)
-            self.write_message(map_message())
+            self.write_message(map_event_json())
 
-    async def until(predicate) -> None:
+    async def wait_until(predicate: Callable[[], bool]) -> None:
+        """Poll `predicate()` until it is true. Raise TimeoutError after 5 seconds."""
         async with asyncio.timeout(5):
             while not predicate():
                 await asyncio.sleep(0.01)
 
     async def run() -> None:
-        application = Application([(r'/base/api/events/subscribe', Feed)])
+        application = Application([(r'/base/api/events/subscribe', TokenCheckingEventFeed)])
         http = HTTPServer(application)
         listeners = bind_sockets(0, address='127.0.0.1')
         http.add_sockets(listeners)
@@ -58,23 +62,23 @@ def test_websocket_auth_delivery_reconnect_and_shutdown(
         try:
             async with jupyter.session:
                 if refused:
-                    await until(lambda: server.state == 'refused')
+                    await wait_until(lambda: server.state == 'refused')
                     await asyncio.sleep(0.05)
                     assert len(requests) == 1
                     assert not server.counts.recorded
                 else:
-                    await until(lambda: server.counts.recorded == 1)
+                    await wait_until(lambda: server.counts.recorded == 1)
                     assert server.state == 'subscribed'
                     sockets[0].close()
-                    await until(lambda: server.counts.recorded == 2)
+                    await wait_until(lambda: server.counts.recorded == 2)
                     assert len(requests) == 2
                     sockets[-1].write_message('invalid json')
-                    text = map_message()
+                    text = map_event_json()
                     sockets[-1].write_message(text)
-                    await until(lambda: server.counts.recorded == 3)
+                    await wait_until(lambda: server.counts.recorded == 3)
                     assert server.counts.skipped['invalid message'] == 1
                     jupyter.disconnect(url)
-                    await until(lambda: server.task.done())
+                    await wait_until(lambda: server.task.done())
                     assert server.state == 'disconnected'
             assert not jupyter.session.is_active
             assert server.socket is None

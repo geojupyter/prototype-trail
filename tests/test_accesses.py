@@ -39,7 +39,7 @@ needs_opens = pytest.mark.skipif(sys.platform != 'linux', reason='only inotify r
 PARTIAL = '.0123456789abcdef0123456789abcdef.partial'
 
 
-class StubLoop:
+class LoopThatIgnoresWakeups:
     """Stands in for the loop a session wakes."""
 
     def call_soon_threadsafe(
@@ -55,10 +55,8 @@ class TestDirectoryAccessEvent:
 
     @staticmethod
     @contextmanager
-    def workspace() -> Iterator[tuple[Trail, DirAsset]]:
-        """
-        Yield a Trail in a temporary folder and the one dirasset it tracks, `cube.zarr`.
-        """
+    def trail_with_tracked_zarr_cube() -> Iterator[tuple[Trail, DirAsset]]:
+        """Yield a temporary Trail and the dirasset it tracks, `cube.zarr`."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             cube = root / 'cube.zarr'
@@ -68,7 +66,7 @@ class TestDirectoryAccessEvent:
             yield trail, trail.ontrail(cube)
 
     @staticmethod
-    def access(asset: DirAsset) -> DirectoryAccessEvent:
+    def build_unlogged_access_event(asset: DirAsset) -> DirectoryAccessEvent:
         """Build an event for one open and 72 writes over 242 ms. It is not logged."""
         ended = datetime.now(UTC)
         count = dict.fromkeys(OPS, 0)
@@ -85,8 +83,8 @@ class TestDirectoryAccessEvent:
         return event
 
     def test_an_access_survives_a_reload(self) -> None:
-        with self.workspace() as (trail, asset):
-            event = self.access(asset)
+        with self.trail_with_tracked_zarr_cube() as (trail, asset):
+            event = self.build_unlogged_access_event(asset)
             assert event.apply(trail) is asset
             restored = Trail(trail.dir)
             replayed = restored.events[event.id]
@@ -100,8 +98,8 @@ class TestDirectoryAccessEvent:
             assert replayed.to_record() == event.to_record()
 
     def test_an_access_is_one_line_of_the_log(self) -> None:
-        with self.workspace() as (trail, asset):
-            event = self.access(asset)
+        with self.trail_with_tracked_zarr_cube() as (trail, asset):
+            event = self.build_unlogged_access_event(asset)
             event.apply(trail)
             lines = trail.events.jsonl.path.read_text(encoding='utf-8').splitlines()
             record = json.loads(lines[-1])
@@ -124,11 +122,11 @@ class TestDirectoryAccessEvent:
 
     def test_the_feed_renders_an_access(self) -> None:
         with ExitStack() as stack:
-            trail, asset = stack.enter_context(self.workspace())
+            trail, asset = stack.enter_context(self.trail_with_tracked_zarr_cube())
             pipe = stack.enter_context(create_pipe_input())
             stack.enter_context(create_app_session(input=pipe, output=DummyOutput()))
             console = Console(trail, asset.directory)
-            event = self.access(asset)
+            event = self.build_unlogged_access_event(asset)
             event.apply(trail)
             with redirect_stdout(io.StringIO()):
                 console.run.drain()
@@ -149,8 +147,8 @@ class TestDirectoryAccessEvent:
             )
 
     def test_cls_finds_accesses_and_their_base(self) -> None:
-        with self.workspace() as (trail, asset):
-            event = self.access(asset)
+        with self.trail_with_tracked_zarr_cube() as (trail, asset):
+            event = self.build_unlogged_access_event(asset)
             event.apply(trail)
             events = trail.events
             assert list(events.select('cls=DirectoryAccessEvent')) == [event]
@@ -168,23 +166,20 @@ class TestAccesses:
 
     @staticmethod
     @contextmanager
-    def session(
+    def tracked_dirasset_with_manual_session(
             store: type[Store] | None = None,
     ) -> Iterator[tuple[Trail, DirAsset, WatchdogSession]]:
-        """
-        Yield a Trail, its one dirasset and a session with no thread or running loop.
-        The dirasset is a zarr unless another `store` is given.
-        """
+        """Yield a Trail, its dirasset (default zarr) and a session with no thread."""
         with Playground() as playground:
             if store is None:
-                node = playground.zarr
+                node = playground.zarr_store
             else:
                 node = store(playground, 'store')
-            node.create()
+            node.write_all_files_if_missing()
             trail = Trail(playground.path, ontrail=None)
             asset = trail.ontrail(node.path)
             session = trail.watchdog.session
-            session.prepare(StubLoop())
+            session.prepare(LoopThatIgnoresWakeups())
             session.publish()
             try:
                 yield trail, asset, session
@@ -192,7 +187,7 @@ class TestAccesses:
                 session.close()
 
     @staticmethod
-    def accesses(trail: Trail) -> list[DirectoryAccessEvent]:
+    def directory_accesses(trail: Trail) -> list[DirectoryAccessEvent]:
         """The dirasset accesses in the log, oldest first."""
         return [
             event
@@ -201,35 +196,35 @@ class TestAccesses:
         ]
 
     def test_an_access_is_recorded_once(self) -> None:
-        with self.session() as (trail, asset, session):
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
             session.accesses.count(asset.id, 'modified', 1000.0, 10.0)
             session.accesses.count(asset.id, 'modified', 1001.0, 11.0)
             session.accesses.close()
             assert not session.consume()
-            [access] = self.accesses(trail)
+            [access] = self.directory_accesses(trail)
             assert access.entry is asset
             assert access.count['modified'] == 2
             session.accesses.close()
             session.consume()
-            assert self.accesses(trail) == [access]
+            assert self.directory_accesses(trail) == [access]
 
     def test_an_access_closes_after_the_idle_gap(self) -> None:
-        with self.session() as (trail, asset, session):
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
             idle_gap = trail.watchdog.session.idle_gap
             now = time.monotonic()
             session.accesses.count(asset.id, 'modified', 1000.0, now - idle_gap - 1)
             # closed by the consumer's deadline, as `run` closes it
             session.accesses.close(before=now - idle_gap)
             session.consume()
-            assert len(self.accesses(trail)) == 1
+            assert len(self.directory_accesses(trail)) == 1
             session.accesses.count(asset.id, 'modified', 2000.0, now)
             session.accesses.close(before=now - idle_gap)
             session.consume()
-            assert len(self.accesses(trail)) == 1
+            assert len(self.directory_accesses(trail)) == 1
             assert session.accesses.deadline() == now + idle_gap
 
     def test_a_gap_splits_an_access_even_when_the_loop_was_blocked(self) -> None:
-        with self.session() as (trail, asset, session):
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
             idle_gap = trail.watchdog.session.idle_gap
             # the loop consumes nothing while all four are counted
             session.accesses.count(asset.id, 'modified', 1000.0, 10.0)
@@ -237,24 +232,24 @@ class TestAccesses:
             session.accesses.count(asset.id, 'opened', 1100.0, 12.0 + idle_gap)
             session.accesses.count(asset.id, 'opened', 1101.0, 13.0 + idle_gap)
             session.consume()
-            [first] = self.accesses(trail)
+            [first] = self.directory_accesses(trail)
             assert first.count['modified'] == 2
             assert first.count['opened'] == 0
             assert first.timestamp == datetime.fromtimestamp(1001.0, UTC)
             assert session.accesses[asset.id].count['opened'] == 2
 
     def test_an_access_starts_at_its_first_event_and_ends_at_its_last(self) -> None:
-        with self.session() as (trail, asset, session):
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
             for at in (1000.0, 1002.5, 1005.0):
                 session.accesses.count(asset.id, 'opened', at, at)
             session.accesses.close()
             session.consume()
-            [access] = self.accesses(trail)
+            [access] = self.directory_accesses(trail)
             assert access.started == datetime.fromtimestamp(1000.0, UTC)
             assert access.timestamp == datetime.fromtimestamp(1005.0, UTC)
 
     def test_a_temp_file_renamed_into_place_is_a_write(self) -> None:
-        with self.session() as (trail, asset, session):
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
             chunk = asset.path / 'arr' / 'c' / '0' / '1'
             temporary = f'{chunk}{PARTIAL}'
             handler = session.handler
@@ -263,7 +258,7 @@ class TestAccesses:
             handler.handle(FileMovedEvent(temporary, str(chunk)))
             session.accesses.close()
             session.consume()
-            [access] = self.accesses(trail)
+            [access] = self.directory_accesses(trail)
             assert access.event_type == 'modified'
             assert access.count == {
                 'opened': 0,
@@ -276,7 +271,7 @@ class TestAccesses:
             assert len(trail.assets) == 1
 
     def test_lock_files_leave_a_read_a_read(self) -> None:
-        with self.session(GDB) as (trail, asset, session):
+        with self.tracked_dirasset_with_manual_session(GDB) as (trail, asset, session):
             lock = str(asset.path / '_gdb.host.1234.5678.sr.lock')
             handler = session.handler
             handler.handle(FileCreatedEvent(lock))
@@ -285,23 +280,23 @@ class TestAccesses:
             handler.handle(FileDeletedEvent(lock))
             session.accesses.close()
             session.consume()
-            [access] = self.accesses(trail)
+            [access] = self.directory_accesses(trail)
             assert access.event_type == 'opened'
             assert access.count['opened'] == 2
             assert access.count['created'] == 0
 
     def test_an_access_of_only_opens_is_opened(self) -> None:
-        with self.session() as (trail, asset, session):
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
             for name in ('zarr.json', 'arr/zarr.json', 'arr/c/0/0'):
                 session.handler.handle(FileOpenedEvent(str(asset.path / name)))
             session.accesses.close()
             session.consume()
-            [access] = self.accesses(trail)
+            [access] = self.directory_accesses(trail)
             assert access.event_type == 'opened'
             assert access.count['opened'] == 3
 
     def test_an_empty_access_is_never_logged(self) -> None:
-        with self.session() as (trail, asset, session):
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
             access = asset.access
             assert access.seen is None
             assert sum(access.count.values()) == 0
@@ -309,10 +304,10 @@ class TestAccesses:
             session.accesses.close()
             assert not session.queue
             session.consume()
-            assert not self.accesses(trail)
+            assert not self.directory_accesses(trail)
 
     def test_untracking_a_dirasset_records_its_access_first(self) -> None:
-        with self.session() as (trail, asset, session):
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
             session.accesses.count(asset.id, 'modified', 1000.0, 10.0)
             trail.offtrail(asset.path)
             access = trail.events.select[-2]
@@ -323,7 +318,7 @@ class TestAccesses:
             assert removal.entry is asset
 
     def test_clearing_the_events_drops_an_open_access(self) -> None:
-        with self.session() as (trail, asset, session):
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
             session.accesses.count(asset.id, 'modified', 1000.0, 10.0)
             session.accesses.close()
             session.accesses.count(asset.id, 'modified', 2000.0, 20.0)
@@ -332,7 +327,7 @@ class TestAccesses:
             assert not session.queue
             session.accesses.close()
             session.consume()
-            assert not self.accesses(trail)
+            assert not self.directory_accesses(trail)
 
 
 class TestAccessesWatched:
@@ -340,11 +335,12 @@ class TestAccessesWatched:
 
     @staticmethod
     @asynccontextmanager
-    async def watching() -> AsyncIterator[Callable[..., Trail]]:
+    async def trail_opener_with_short_delays() -> AsyncIterator[Callable[..., Trail]]:
         """Opens Trails that react at once, and stops every one of them on the way out."""
         trails: list[Trail] = []
 
-        def open(*args: object, **kwargs: object) -> Trail:
+        def open_trail(*args: object, **kwargs: object) -> Trail:
+            """A Trail with no debounce that closes an access after 0.1 s of quiet."""
             trail = Trail(*args, **kwargs)
             trail.watchdog.session.idle_gap = 0.1
             trail.watchdog.session.debounce = 0
@@ -352,23 +348,21 @@ class TestAccessesWatched:
             return trail
 
         try:
-            yield open
+            yield open_trail
         finally:
             for trail in trails:
                 await trail.watchdog.session.stop()
 
     @staticmethod
-    async def until(predicate: Callable[[], bool]) -> None:
+    async def wait_until(predicate: Callable[[], bool]) -> None:
         """Wait until `predicate()` is true. Raise TimeoutError after 5 seconds."""
         async with asyncio.timeout(5):
             while not predicate():
                 await asyncio.sleep(0.01)
 
     @staticmethod
-    def accesses(trail: Trail, previous: int = 0) -> list[DirectoryAccessEvent]:
-        """
-        The dirasset accesses logged after the first `previous` events, oldest first.
-        """
+    def directory_accesses_after(trail: Trail, previous: int = 0) -> list[DirectoryAccessEvent]:
+        """The dirasset accesses logged after the first `previous` events."""
         return [
             event
             for event in trail.events.select[previous:]
@@ -376,27 +370,25 @@ class TestAccessesWatched:
         ]
 
     @staticmethod
-    def write_ontrail(playground: Playground) -> None:
-        """
-        Write an `.ontrail` that tracks every zarr and SAFE directory in the playground.
-        """
+    def write_ontrail_tracking_zarr_and_safe(playground: Playground) -> None:
+        """Write an `.ontrail` that tracks every zarr and SAFE directory."""
         (playground.path / '.ontrail').write_text('./\n*.zarr\n*.safe\n', encoding='utf-8')
 
     @needs_opens
     def test_reading_a_dirasset_records_one_opened_access(self) -> None:
         with Playground() as playground:
-            self.write_ontrail(playground)
-            playground.zarr.create()
+            self.write_ontrail_tracking_zarr_and_safe(playground)
+            playground.zarr_store.write_all_files_if_missing()
 
             async def run() -> None:
-                async with self.watching() as open:
-                    trail = open(playground.path)
-                    asset = trail.assets[playground.zarr.path]
+                async with self.trail_opener_with_short_delays() as open_trail:
+                    trail = open_trail(playground.path)
+                    asset = trail.assets[playground.zarr_store.path]
                     previous = len(trail.events)
-                    playground.zarr.read()
-                    await self.until(lambda: self.accesses(trail, previous))
+                    playground.zarr_store.read_files()
+                    await self.wait_until(lambda: self.directory_accesses_after(trail, previous))
                     await asyncio.sleep(0.2)
-                    [access] = self.accesses(trail, previous)
+                    [access] = self.directory_accesses_after(trail, previous)
                     assert access.entry is asset
                     assert access.event_type == 'opened'
                     assert access.count['opened'] > 0
@@ -406,16 +398,16 @@ class TestAccessesWatched:
 
     def test_writing_below_the_top_level_is_counted(self) -> None:
         with Playground() as playground:
-            self.write_ontrail(playground)
-            playground.zarr.create()
+            self.write_ontrail_tracking_zarr_and_safe(playground)
+            playground.zarr_store.write_all_files_if_missing()
 
             async def run() -> None:
-                async with self.watching() as open:
-                    trail = open(playground.path)
+                async with self.trail_opener_with_short_delays() as open_trail:
+                    trail = open_trail(playground.path)
                     previous = len(trail.events)
-                    playground.zarr.write('arr/c/0/0', 'arr/c/1/0')
-                    await self.until(lambda: self.accesses(trail, previous))
-                    [access] = self.accesses(trail, previous)
+                    playground.zarr_store.write_files('arr/c/0/0', 'arr/c/1/0')
+                    await self.wait_until(lambda: self.directory_accesses_after(trail, previous))
+                    [access] = self.directory_accesses_after(trail, previous)
                     assert access.event_type == 'modified'
                     assert access.count['modified'] + access.count['created'] > 0
                     # nothing inside reached the log as an event of its own
@@ -426,25 +418,25 @@ class TestAccessesWatched:
     @needs_opens
     def test_concurrent_reads_merge_into_one_access(self) -> None:
         with Playground() as playground:
-            self.write_ontrail(playground)
-            playground.zarr.create()
+            self.write_ontrail_tracking_zarr_and_safe(playground)
+            playground.zarr_store.write_all_files_if_missing()
 
             async def run() -> None:
-                async with self.watching() as open:
-                    trail = open(playground.path)
+                async with self.trail_opener_with_short_delays() as open_trail:
+                    trail = open_trail(playground.path)
                     previous = len(trail.events)
                     readers = [
-                        threading.Thread(target=playground.zarr.read, args=(name,))
-                        for name in playground.zarr.files
+                        threading.Thread(target=playground.zarr_store.read_files, args=(name,))
+                        for name in playground.zarr_store.files
                         for _ in range(3)
                     ]
                     for reader in readers:
                         reader.start()
                     for reader in readers:
                         reader.join()
-                    await self.until(lambda: self.accesses(trail, previous))
+                    await self.wait_until(lambda: self.directory_accesses_after(trail, previous))
                     await asyncio.sleep(0.2)
-                    [access] = self.accesses(trail, previous)
+                    [access] = self.directory_accesses_after(trail, previous)
                     assert access.event_type == 'opened'
 
             asyncio.run(run())
@@ -452,18 +444,18 @@ class TestAccessesWatched:
     @needs_opens
     def test_reading_a_band_of_a_safe_product_is_recorded(self) -> None:
         with Playground() as playground:
-            self.write_ontrail(playground)
-            safe = playground.safe
-            safe.create()
+            self.write_ontrail_tracking_zarr_and_safe(playground)
+            safe = playground.safe_product
+            safe.write_all_files_if_missing()
 
             async def run() -> None:
-                async with self.watching() as open:
-                    trail = open(playground.path)
+                async with self.trail_opener_with_short_delays() as open_trail:
+                    trail = open_trail(playground.path)
                     asset = trail.assets[safe.path]
                     previous = len(trail.events)
-                    safe.read('GRANULE/L2A_T33UUP/IMG_DATA/R10m/T33UUP_B04_10m.jp2')
-                    await self.until(lambda: self.accesses(trail, previous))
-                    [access] = self.accesses(trail, previous)
+                    safe.read_files('GRANULE/L2A_T33UUP/IMG_DATA/R10m/T33UUP_B04_10m.jp2')
+                    await self.wait_until(lambda: self.directory_accesses_after(trail, previous))
+                    [access] = self.directory_accesses_after(trail, previous)
                     assert access.entry is asset
                     assert access.event_type == 'opened'
 
@@ -471,24 +463,24 @@ class TestAccessesWatched:
 
     def test_stopping_records_every_open_access(self) -> None:
         with Playground() as playground:
-            self.write_ontrail(playground)
-            playground.zarr.create()
-            playground.gdb.create()
+            self.write_ontrail_tracking_zarr_and_safe(playground)
+            playground.zarr_store.write_all_files_if_missing()
+            playground.file_geodatabase.write_all_files_if_missing()
 
             async def run() -> None:
                 trail = Trail(playground.path)
-                trail.ontrail(playground.gdb.path)
+                trail.ontrail(playground.file_geodatabase.path)
                 trail.watchdog.session.debounce = 0
                 # nothing closes by itself before stop()
                 trail.watchdog.session.idle_gap = 60
                 previous = len(trail.events)
-                playground.zarr.write('arr/c/0/0')
-                playground.gdb.write('a00000009.gdbtable')
+                playground.zarr_store.write_files('arr/c/0/0')
+                playground.file_geodatabase.write_files('a00000009.gdbtable')
                 assets = [
-                    trail.assets[playground.zarr.path],
-                    trail.assets[playground.gdb.path],
+                    trail.assets[playground.zarr_store.path],
+                    trail.assets[playground.file_geodatabase.path],
                 ]
-                await self.until(
+                await self.wait_until(
                     lambda: all(
                         asset.access.seen is not None
                         for asset in assets
@@ -497,7 +489,7 @@ class TestAccessesWatched:
                 await trail.watchdog.session.stop()
                 entries = [
                     access.entry
-                    for access in self.accesses(trail, previous)
+                    for access in self.directory_accesses_after(trail, previous)
                 ]
                 assert entries == assets
 
@@ -505,23 +497,23 @@ class TestAccessesWatched:
 
     def test_a_cancelled_consumer_records_its_accesses(self) -> None:
         with Playground() as playground:
-            self.write_ontrail(playground)
-            playground.zarr.create()
+            self.write_ontrail_tracking_zarr_and_safe(playground)
+            playground.zarr_store.write_all_files_if_missing()
             trail = Trail(playground.path)
-            asset = trail.assets[playground.zarr.path]
+            asset = trail.assets[playground.zarr_store.path]
             previous = len(trail.events)
 
             async def run() -> None:
                 assert trail.watchdog.session.start()
                 trail.watchdog.session.debounce = 0
                 trail.watchdog.session.idle_gap = 60
-                playground.zarr.write('arr/c/0/0')
-                await self.until(lambda: asset.access.seen is not None)
+                playground.zarr_store.write_files('arr/c/0/0')
+                await self.wait_until(lambda: asset.access.seen is not None)
 
             # a script that never stops: asyncio.run cancels the consumer as it returns
             asyncio.run(run())
             assert not trail.watchdog.session
-            [access] = self.accesses(trail, previous)
+            [access] = self.directory_accesses_after(trail, previous)
             assert access.entry is asset
             assert access.event_type == 'modified'
 
@@ -529,15 +521,14 @@ class TestAccessesWatched:
 class TestLifecycle:
     """A dirasset deleted, rewritten and moved while it is watched, and the accesses around it."""
 
-    watching = staticmethod(TestAccessesWatched.watching)
-    until = staticmethod(TestAccessesWatched.until)
+    trail_opener_with_short_delays = staticmethod(
+        TestAccessesWatched.trail_opener_with_short_delays,
+    )
+    wait_until = staticmethod(TestAccessesWatched.wait_until)
 
     @staticmethod
-    def kinds(events: list[Event]) -> list[str]:
-        """
-        Name each event, to compare the order of the log with a list of strings. An access is
-        `access`, a watchdog event is its type, such as `deleted`, and any other event is its class.
-        """
+    def event_labels(events: list[Event]) -> list[str]:
+        """Name each event: `access`, the watchdog event type, or the class name."""
         out = []
         for event in events:
             if isinstance(event, DirectoryAccessEvent):
@@ -549,7 +540,7 @@ class TestLifecycle:
         return out
 
     @staticmethod
-    def write_ontrail(
+    def write_ontrail_rules(
             playground: Playground,
             *rules: str,
     ) -> None:
@@ -562,23 +553,23 @@ class TestLifecycle:
 
     def test_an_access_is_recorded_before_the_dirasset_is_deleted(self) -> None:
         with Playground() as playground:
-            self.write_ontrail(playground, './', '*.zarr')
-            store = playground.zarr
-            store.create()
+            self.write_ontrail_rules(playground, './', '*.zarr')
+            store = playground.zarr_store
+            store.write_all_files_if_missing()
 
             async def run() -> None:
-                async with self.watching() as open:
-                    trail = open(playground.path)
+                async with self.trail_opener_with_short_delays() as open_trail:
+                    trail = open_trail(playground.path)
                     asset = trail.assets[store.path]
                     previous = len(trail.events)
-                    store.write('arr/c/0/0')
-                    store.remove()
-                    await self.until(
-                        lambda: 'deleted' in self.kinds(trail.events.select[previous:])
+                    store.write_files('arr/c/0/0')
+                    store.delete_from_disk()
+                    await self.wait_until(
+                        lambda: 'deleted' in self.event_labels(trail.events.select[previous:])
                     )
                     await asyncio.sleep(0.2)
                     recorded = list(trail.events.select[previous:])
-                    assert self.kinds(recorded) == ['access', 'deleted']
+                    assert self.event_labels(recorded) == ['access', 'deleted']
                     assert all(
                         event.entry is asset
                         for event in recorded
@@ -591,21 +582,21 @@ class TestLifecycle:
 
     def test_rewriting_a_dirasset_in_place_keeps_its_id(self) -> None:
         with Playground() as playground:
-            self.write_ontrail(playground, './', '*.zarr')
-            store = playground.zarr
-            store.create()
+            self.write_ontrail_rules(playground, './', '*.zarr')
+            store = playground.zarr_store
+            store.write_all_files_if_missing()
 
             async def run() -> None:
-                async with self.watching() as open:
-                    trail = open(playground.path)
+                async with self.trail_opener_with_short_delays() as open_trail:
+                    trail = open_trail(playground.path)
                     asset = trail.assets[store.path]
                     previous = len(trail.events)
                     # as to_zarr(mode='w') does
-                    store.rewrite()
-                    await self.until(lambda: len(trail.events.select[previous:]) >= 4)
+                    store.delete_then_write_all_files()
+                    await self.wait_until(lambda: len(trail.events.select[previous:]) >= 4)
                     await asyncio.sleep(0.2)
                     recorded = list(trail.events.select[previous:])
-                    assert self.kinds(recorded) == ['access', 'deleted', 'created', 'access']
+                    assert self.event_labels(recorded) == ['access', 'deleted', 'created', 'access']
                     assert all(
                         event.entry is asset
                         for event in recorded
@@ -619,21 +610,21 @@ class TestLifecycle:
 
     def test_a_dirasset_renamed_in_its_parent_keeps_its_id(self) -> None:
         with Playground() as playground:
-            self.write_ontrail(playground, './', '*.zarr')
-            store = playground.zarr
-            store.create()
+            self.write_ontrail_rules(playground, './', '*.zarr')
+            store = playground.zarr_store
+            store.write_all_files_if_missing()
             renamed = playground.path / 'renamed.zarr'
 
             async def run() -> None:
-                async with self.watching() as open:
-                    trail = open(playground.path)
+                async with self.trail_opener_with_short_delays() as open_trail:
+                    trail = open_trail(playground.path)
                     asset = trail.assets[store.path]
                     previous = len(trail.events)
-                    store.write('arr/c/0/0')
+                    store.write_files('arr/c/0/0')
                     store.path.rename(renamed)
-                    await self.until(lambda: asset.path == renamed)
+                    await self.wait_until(lambda: asset.path == renamed)
                     recorded = list(trail.events.select[previous:])
-                    assert self.kinds(recorded) == ['access', 'moved']
+                    assert self.event_labels(recorded) == ['access', 'moved']
                     assert recorded[0].src_path == str(store.path)
                     assert recorded[1].dest_path == str(renamed)
                     assert trail.assets[renamed] is asset
@@ -647,17 +638,17 @@ class TestLifecycle:
     def test_a_dirasset_moved_between_watches_keeps_its_id(self) -> None:
         with Playground() as playground:
             # two Dirs and no project root, so each is a watch of its own
-            self.write_ontrail(playground, 'a/', 'b/', '*.zarr')
+            self.write_ontrail_rules(playground, 'a/', 'b/', '*.zarr')
             source = playground.subdir('a')
-            source.create()
-            playground.subdir('b').create()
+            source.make_folder()
+            playground.subdir('b').make_folder()
             store = ZarrV3(source, 'cube')
-            store.create()
+            store.write_all_files_if_missing()
             moved = playground.path / 'b' / 'cube.zarr'
 
             async def run() -> None:
-                async with self.watching() as open:
-                    trail = open(playground.path)
+                async with self.trail_opener_with_short_delays() as open_trail:
+                    trail = open_trail(playground.path)
                     assert list(trail.watchdog.session.watches) == [
                         source.path,
                         playground.path / 'b',
@@ -668,13 +659,13 @@ class TestLifecycle:
                     asset = trail.assets[store.path]
                     previous = len(trail.events)
                     store.path.rename(moved)
-                    await self.until(lambda: asset.path == moved)
+                    await self.wait_until(lambda: asset.path == moved)
                     await trail.watchdog.session.stop()
                     recorded = list(trail.events.select[previous:])
                     # watchdog also reports each file of the store created at the destination,
                     # and those it reports after the loop has handed the new root to the handler
                     # are counted into an access there
-                    kinds = self.kinds(recorded)
+                    kinds = self.event_labels(recorded)
                     assert kinds[0] == 'moved'
                     assert set(kinds[1:]) <= {'access'}
                     assert all(
@@ -695,29 +686,29 @@ class TestLifecycle:
 
     def test_an_ancestor_rename_records_the_access_at_the_old_path(self) -> None:
         with Playground() as playground:
-            self.write_ontrail(playground, './', 'data/', '*.zarr')
+            self.write_ontrail_rules(playground, './', 'data/', '*.zarr')
             data = playground.subdir('data')
-            data.create()
+            data.make_folder()
             store = ZarrV3(data, 'cube')
-            store.create()
+            store.write_all_files_if_missing()
             old = store.path
             renamed = playground.path / 'renamed'
 
             async def run() -> None:
-                async with self.watching() as open:
-                    trail = open(playground.path)
+                async with self.trail_opener_with_short_delays() as open_trail:
+                    trail = open_trail(playground.path)
                     asset = trail.assets[old]
                     previous = len(trail.events)
                     with warnings.catch_warnings(record=True):
                         warnings.simplefilter('always')
-                        store.write('arr/c/0/0')
+                        store.write_files('arr/c/0/0')
                         data.path.rename(renamed)
-                        await self.until(lambda: asset.path == renamed / 'cube.zarr')
+                        await self.wait_until(lambda: asset.path == renamed / 'cube.zarr')
                     recorded = list(trail.events.select[previous:])
-                    assert self.kinds(recorded)[0] == 'access'
+                    assert self.event_labels(recorded)[0] == 'access'
                     assert recorded[0].src_path == str(old)
                     assert recorded[0].entry is asset
-                    assert 'access' not in self.kinds(recorded)[1:]
+                    assert 'access' not in self.event_labels(recorded)[1:]
                     assert recorded[-1].entry is asset
                     assert recorded[-1].dest_path == str(renamed / 'cube.zarr')
 
@@ -727,10 +718,10 @@ class TestLifecycle:
 class TestConsole:
     """What the console shows of accesses: the header's count, and the ones stop() logs."""
 
-    until = staticmethod(TestAccessesWatched.until)
+    wait_until = staticmethod(TestAccessesWatched.wait_until)
 
     @staticmethod
-    def header(console: Console) -> str:
+    def console_header_text(console: Console) -> str:
         """The text of the console's header, without its styles."""
         return ''.join(
             fragment[1]
@@ -739,24 +730,26 @@ class TestConsole:
 
     def test_the_header_counts_open_accesses(self) -> None:
         with ExitStack() as stack:
-            trail, asset, session = stack.enter_context(TestAccesses.session())
+            trail, asset, session = stack.enter_context(
+                TestAccesses.tracked_dirasset_with_manual_session(),
+            )
             pipe = stack.enter_context(create_pipe_input())
             stack.enter_context(create_app_session(input=pipe, output=DummyOutput()))
             console = Console(trail, asset.directory)
-            assert 'accesses' not in self.header(console)
+            assert 'accesses' not in self.console_header_text(console)
             # an empty access, made by reading one, is not open
             assert asset.access.seen is None
-            assert 'accesses' not in self.header(console)
+            assert 'accesses' not in self.console_header_text(console)
             session.accesses.count(asset.id, 'opened', 1000.0, 10.0)
-            assert '  events 1  accesses 1  idle' in self.header(console)
+            assert '  events 1  accesses 1  idle' in self.console_header_text(console)
             session.accesses.close()
-            assert 'accesses' not in self.header(console)
+            assert 'accesses' not in self.console_header_text(console)
 
     def test_the_feed_prints_the_accesses_stop_closed(self) -> None:
         with ExitStack() as stack:
             playground = stack.enter_context(Playground())
-            store = playground.zarr
-            store.create()
+            store = playground.zarr_store
+            store.write_all_files_if_missing()
             pipe = stack.enter_context(create_pipe_input())
             stack.enter_context(create_app_session(input=pipe, output=DummyOutput()))
             trail = Trail(playground.path, ontrail=None)
@@ -768,12 +761,12 @@ class TestConsole:
 
             async def run() -> None:
                 running = asyncio.create_task(console.run())
-                await self.until(
+                await self.wait_until(
                     lambda: trail.watchdog.session.is_active
                     and console.application.is_running
                 )
-                store.write('arr/c/0/0')
-                await self.until(lambda: asset.access.seen is not None)
+                store.write_files('arr/c/0/0')
+                await self.wait_until(lambda: asset.access.seen is not None)
                 console.application.exit()
                 async with asyncio.timeout(5):
                     await running

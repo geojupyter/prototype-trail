@@ -50,7 +50,8 @@ class TestPaste:
                 console = Console(Trail(root), root)
                 pipe.send_text(f"\x1b[200~{PATH}{PADDING}\r\n\x1b[201~")
 
-                async def look() -> None:
+                async def check_pasted_path_then_exit() -> None:
+                    """Check the bar after the paste, then exit the console."""
                     try:
                         await asyncio.sleep(0.3)
                         document = console.input.buffer.document
@@ -62,7 +63,7 @@ class TestPaste:
                     finally:
                         console.application.exit()
 
-                looking = asyncio.create_task(look())
+                looking = asyncio.create_task(check_pasted_path_then_exit())
                 async with asyncio.timeout(20):
                     await console.application.run_async()
                     await looking

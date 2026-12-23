@@ -20,7 +20,8 @@ class TestDirs:
 
     @staticmethod
     @contextmanager
-    def workspace() -> Iterator[Path]:
+    def project_with_data_and_raw_folders() -> Iterator[Path]:
+        """Yield a project tracking CSVs and `data/`, with `data/a.csv` and `raw/`."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             (root / '.ontrail').write_text('./\n*.csv\ndata/\n', encoding='utf-8')
@@ -30,7 +31,8 @@ class TestDirs:
             yield root
 
     @staticmethod
-    def kinds(events: list[Event]) -> list[tuple[str, str]]:
+    def dir_records_as_class_and_name(events: list[Event]) -> list[tuple[str, str]]:
+        """The add and remove events of Dirs, as (class name, folder name) pairs."""
         return [
             (type(event).__name__, Path(event.path).name)
             for event in events
@@ -38,9 +40,9 @@ class TestDirs:
         ]
 
     def test_a_dir_keeps_its_id_across_a_reload(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
-            assert self.kinds(list(trail.events)) == [
+            assert self.dir_records_as_class_and_name(list(trail.events)) == [
                 ('AddDirEvent', root.name),
                 ('AddDirEvent', 'data'),
             ]
@@ -52,7 +54,7 @@ class TestDirs:
             assert isinstance(reloaded.dirs[root / 'data'], Dir)
 
     def test_adding_and_removing_a_directory_logs_its_dir(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
             assert trail.ontrail.add('raw') == ['raw/']
             addition = trail.events.select[-1]
@@ -71,17 +73,17 @@ class TestDirs:
             assert Trail(root).dirs[root / 'raw'].id == trail.dirs[root / 'raw'].id
 
     def test_a_scope_of_a_live_dir_logs_no_dir_event(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
             data = trail.dirs[root / 'data']
             count = len(trail.events)
             trail.ontrail.add('data/*.png')
             assert trail.dirs[root / 'data'] is data
             assert data.scopes.relative == ('./*.png',)
-            assert not self.kinds(trail.events.select[count:])
+            assert not self.dir_records_as_class_and_name(trail.events.select[count:])
 
     def test_a_dir_named_only_by_scopes_records_its_first_line(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
             trail.ontrail.add('raw/*.tif')
             addition = trail.events.select[-1]
@@ -90,14 +92,14 @@ class TestDirs:
             assert not trail.dirs[root / 'raw'].root
 
     def test_a_hand_edit_is_read_on_the_next_start(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
             data = trail.dirs[root / 'data'].id
             count = len(trail.events)
             (root / '.ontrail').write_text('./\n*.csv\nraw/\n', encoding='utf-8')
             edited = Trail(root)
             # a rename by hand is not guessed at: one Dir goes and another comes
-            assert self.kinds(edited.events.select[count:]) == [
+            assert self.dir_records_as_class_and_name(edited.events.select[count:]) == [
                 ('RemoveDirEvent', 'data'),
                 ('AddDirEvent', 'raw'),
             ]
@@ -105,18 +107,18 @@ class TestDirs:
             assert edited.dirs[root / 'raw'].id != data
 
     def test_clearing_the_log_keeps_the_dirs(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
             ids = trail.dirs.ids.copy()
             trail.clear()
-            assert self.kinds(list(trail.events)) == [
+            assert self.dir_records_as_class_and_name(list(trail.events)) == [
                 ('AddDirEvent', root.name),
                 ('AddDirEvent', 'data'),
             ]
             assert Trail(root).dirs.ids == ids
 
     def test_a_directory_asset_is_never_a_dir(self) -> None:
-        with self.workspace() as root:
+        with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
             data = trail.dirs[root / 'data']
             with pytest.warns(UserWarning, match='tracking data whole untracks 1 asset inside it'):
@@ -134,7 +136,7 @@ class TestDirs:
 
     def test_renaming_a_dirs_directory_is_logged_against_the_dir(self) -> None:
         async def run() -> None:
-            with self.workspace() as root:
+            with self.project_with_data_and_raw_folders() as root:
                 trail = Trail(root)
                 data = trail.dirs[root / 'data']
                 asset = trail.assets[root / 'data' / 'a.csv']
@@ -179,7 +181,7 @@ class TestDirs:
 
     def test_deleting_a_dirs_directory_is_logged_once(self) -> None:
         async def run() -> None:
-            with self.workspace() as root:
+            with self.project_with_data_and_raw_folders() as root:
                 trail = Trail(root)
                 data = trail.dirs[root / 'data']
                 assert trail.watchdog.session.start()
@@ -206,7 +208,7 @@ class TestDirs:
 
     def test_a_new_subfolder_is_not_a_dir(self) -> None:
         async def run() -> None:
-            with self.workspace() as root:
+            with self.project_with_data_and_raw_folders() as root:
                 trail = Trail(root)
                 assert trail.watchdog.session.start()
                 nested = root / 'nested'

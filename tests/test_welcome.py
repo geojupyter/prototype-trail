@@ -15,10 +15,11 @@ class TestWelcome:
     """
 
     @staticmethod
-    def welcome(
+    def welcome_text_for_trail_id(
         identifier: str,
         returning: bool,
     ) -> str:
+        """The banner's welcome text for a Trail with the ID `identifier`."""
         trail = Trail()
         trail.id = identifier
         console = Console(trail, Path.cwd())
@@ -27,7 +28,7 @@ class TestWelcome:
 
     def test_the_emblem_is_fixed_by_the_id(self) -> None:
         """A salted hash would agree with itself within one process, so the glyphs are spelled out."""
-        assert self.welcome(ID, True) == "🍃🍄🌲 Welcome back to Trail! 🌲🍄🍃"
+        assert self.welcome_text_for_trail_id(ID, True) == "🍃🍄🌲 Welcome back to Trail! 🌲🍄🍃"
 
     def test_a_new_trail_is_not_welcomed_back(self) -> None:
-        assert self.welcome(ID, False) == "🍃🍄🌲 Welcome to Trail! 🌲🍄🍃"
+        assert self.welcome_text_for_trail_id(ID, False) == "🍃🍄🌲 Welcome to Trail! 🌲🍄🍃"

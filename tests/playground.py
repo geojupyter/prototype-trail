@@ -14,25 +14,30 @@ class Dir:
         self.path = path
 
     @cached_property
-    def zarr(self) -> ZarrV3:
+    def zarr_store(self) -> ZarrV3:
+        """The Zarr store `zarr.zarr` in this folder. It may not exist yet."""
         out = ZarrV3(self, 'zarr')
         return out
 
     @cached_property
-    def gdb(self) -> GDB:
+    def file_geodatabase(self) -> GDB:
+        """The file geodatabase `gdb.gdb` in this folder. It may not exist yet."""
         out = GDB(self, 'gdb')
         return out
 
     @cached_property
-    def safe(self) -> SAFE:
+    def safe_product(self) -> SAFE:
+        """The Sentinel-2 product `safe.SAFE` in this folder. It may not exist yet."""
         out = SAFE(self, 'safe')
         return out
 
     def subdir(self, name: str) -> Dir:
+        """The folder `name` inside this one. It is not created."""
         out = Dir(self.path / name)
         return out
 
-    def create(self) -> Self:
+    def make_folder(self) -> Self:
+        """Make this folder and its parents."""
         self.path.mkdir(parents=True, exist_ok=True)
         return self
 
@@ -55,10 +60,7 @@ class Playground(Dir):
 
 
 class Store:
-    """
-    A directory dataset: a folder written as one dataset. `files` are the paths inside it,
-    relative to it, that `create` writes.
-    """
+    """A directory dataset. `create` writes `files`, relative paths inside it."""
 
     suffix = ''
     files: tuple[str, ...] = ()
@@ -70,21 +72,21 @@ class Store:
     ) -> None:
         self.path = parent.path / f'{stem}{self.suffix}'
 
-    def create(self) -> Self:
+    def write_all_files_if_missing(self) -> Self:
         """Write every file of the store unless the store is already there."""
         if self.path.exists():
             return self
-        out = self.write()
+        out = self.write_files()
         return out
 
-    def read(self, *names: str) -> Self:
+    def read_files(self, *names: str) -> Self:
         """Read files inside the store, all of them by default. Creates a missing store first."""
-        self.create()
+        self.write_all_files_if_missing()
         for name in names or self.files:
             (self.path / name).read_bytes()
         return self
 
-    def write(self, *names: str) -> Self:
+    def write_files(self, *names: str) -> Self:
         """Write files inside the store, all of them by default."""
         for name in names or self.files:
             path = self.path / name
@@ -92,13 +94,14 @@ class Store:
             path.write_bytes(f'{name}\n'.encode())
         return self
 
-    def rewrite(self) -> Self:
+    def delete_then_write_all_files(self) -> Self:
         """Remove the store and write it again, as `to_zarr(mode='w')` does."""
-        self.remove()
-        out = self.write()
+        self.delete_from_disk()
+        out = self.write_files()
         return out
 
-    def remove(self) -> Self:
+    def delete_from_disk(self) -> Self:
+        """Delete the store's folder and everything in it."""
         shutil.rmtree(self.path, ignore_errors=True)
         return self
 
