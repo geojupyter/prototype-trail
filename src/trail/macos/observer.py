@@ -14,7 +14,7 @@ from watchdog.observers.api import EventQueue, ObservedWatch
 from watchdog.observers.fsevents import FSEventsEmitter, FSEventsObserver
 
 from trail.macos.states import States
-from trail.macos.translate import Native, Translator
+from trail.macos.translate import Flag, Native, Translator
 
 logger = logging.getLogger(__name__)
 
@@ -46,15 +46,27 @@ class _MacEmitter(FSEventsEmitter):
         """
         Queue one batch. This runs on the thread of the watch.
 
-        FSEvents reports everything below a folder. For a watch that is not recursive, only the
-        folder and what is directly in it are kept.
+        - FSEvents reports everything below a folder. For a watch that is not recursive, only the
+          folder and what is directly in it are kept.
+        - If events were dropped, FSEvents names a folder in which they were. It can be one above
+          the watched folder. The watched folder then takes its place.
         """
         natives = []
         for path, inode, flag in zip(paths, inodes, flags, strict=True):
+            is_dropped = bool(flag & Flag.MUST_SCAN)
+            if (
+                is_dropped
+                and self.root.startswith(path.rstrip(os.sep) + os.sep)
+            ):
+                path = self.root
             if (
                 self.watch.is_recursive
                 or path == self.root
-                or os.path.dirname(path) == self.root
+                or (
+                    os.path.dirname(path) == self.root
+                    # what was dropped is deeper than the watch
+                    and not is_dropped
+                )
             ):
                 native = Native(path=path, inode=inode, flags=flag)
                 natives.append(native)
@@ -127,10 +139,10 @@ class MacObserver(FSEventsObserver):
             self._dispatch(events)
             return
         if entry is not self.stop_event:
-            natives, _ = entry
+            natives, watch = entry
             # an exception would end the only thread that serves the watches
             try:
-                events = self.translator.translate(natives)
+                events = self.translator.translate(natives, watch.is_recursive)
             except Exception:
                 logger.exception('a batch of FSEvents could not be translated')
                 events = []

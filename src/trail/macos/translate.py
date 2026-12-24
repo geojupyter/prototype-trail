@@ -12,6 +12,7 @@ from typing import NamedTuple
 from watchdog.events import (
     DirCreatedEvent,
     DirDeletedEvent,
+    DirModifiedEvent,
     DirMovedEvent,
     FileClosedEvent,
     FileCreatedEvent,
@@ -35,6 +36,8 @@ class Flag(IntFlag):
     written now is reported as created and modified.
     """
 
+    # events were dropped. Anything in the folder may have changed
+    MUST_SCAN = 0x1
     CREATED = 0x100
     REMOVED = 0x200
     # the item was renamed to the path or away from it
@@ -184,14 +187,34 @@ class Translator:
         self.held: dict[str, float] = {}
         self.growing: dict[str, _Growing] = {}
 
-    def translate(self, natives: Iterable[Native]) -> list[FileSystemEvent]:
+    def translate(
+            self,
+            natives: Iterable[Native],
+            is_recursive: bool = True,
+    ) -> list[FileSystemEvent]:
         # ai: review docstring
         """
         Return the watchdog events that tell what one batch of FSEvents changed.
 
-        What left a path is reported before what is at a path now. If a folder was deleted and made
-        again, the deletion of its old files is then reported first.
+        - What left a path is reported before what is at a path now. If a folder was deleted and
+          made again, the deletion of its old files is then reported first.
+        - If events of a folder were dropped, what is known in it is compared again. The folder is
+          then reported as modified, since new files in it are not known.
+
+        Args:
+            natives:
+                The events of the batch.
+            is_recursive:
+                Whether the watch that gave them is recursive.
         """
+        natives = list(natives)
+        lost = [
+            native.path
+            for native in natives
+            if native.flags & Flag.MUST_SCAN
+        ]
+        for folder in lost:
+            natives.extend(self._recall(folder, is_recursive))
         batch = _Batch(natives)
         out: list[FileSystemEvent] = []
         with self.states.lock:
@@ -208,6 +231,8 @@ class Translator:
             }
         for folder in batch.whole:
             out.extend(generate_sub_created_events(folder))
+        for folder in lost:
+            out.append(DirModifiedEvent(folder, is_synthetic=True))
         return out
 
     def expire(self) -> list[FileSystemEvent]:
@@ -256,6 +281,50 @@ class Translator:
             return None
         out = max(0.0, min(deadlines) - time.monotonic())
         return out
+
+    def _recall(
+            self,
+            folder: str,
+            is_recursive: bool,
+    ) -> Iterator[Native]:
+        # ai: review docstring
+        """
+        Yield an event for each known path in a folder whose events were dropped.
+
+        If one of them holds something else now, its item is looked for in the folder. The folders
+        in it are searched only for a recursive watch. The parent of a project can be a home folder.
+        """
+        below = folder.rstrip(os.sep) + os.sep
+        with self.states.lock:
+            known = {
+                path: state
+                for path, state in self.states.items()
+                if path == folder
+                or path.startswith(below)
+            }
+        inodes = set()
+        for path, state in known.items():
+            yield Native(path=path, inode=state.inode, flags=Flag.MODIFIED)
+            holder = look(path)
+            if (
+                holder is None
+                or not holder.is_same_item(state)
+            ):
+                inodes.add(state.inode)
+        if not inodes:
+            return
+        for parent, folders, files in os.walk(folder):
+            for name in (*folders, *files):
+                path = os.path.join(parent, name)
+                state = look(path)
+                if (
+                    path not in known
+                    and state is not None
+                    and state.inode in inodes
+                ):
+                    yield Native(path=path, inode=state.inode, flags=0)
+            if not is_recursive:
+                return
 
     def _leave(
             self,

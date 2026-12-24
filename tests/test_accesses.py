@@ -17,7 +17,7 @@ import pytest
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
-from watchdog.events import FileCreatedEvent, FileOpenedEvent
+from watchdog.events import DirModifiedEvent, FileCreatedEvent, FileOpenedEvent
 
 from trail import Trail, fmt
 from trail.asset import DirAsset
@@ -262,6 +262,16 @@ class TestAccesses:
             [access] = self.directory_accesses(trail)
             assert access.count['created'] == 1
             assert access.count['opened'] == 0
+
+    def test_events_lost_inside_a_dirasset_are_warned_about(self) -> None:
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
+            lost = DirModifiedEvent(str(asset.path / 'arr'), is_synthetic=True)
+            session.handler.on_any_event(lost)
+            with pytest.warns(UserWarning, match='Changes were lost'):
+                session.consume()
+            session.accesses.close()
+            session.consume()
+            assert not self.directory_accesses(trail)
 
     def test_clearing_the_events_drops_an_open_access(self) -> None:
         with self.tracked_dirasset_with_manual_session() as (trail, asset, session):

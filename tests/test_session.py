@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
-from watchdog.events import FileModifiedEvent, FileOpenedEvent
+from watchdog.events import DirModifiedEvent, FileModifiedEvent, FileOpenedEvent
 
 from trail import Trail
 from trail.asset import Asset
@@ -97,6 +97,23 @@ class TestSession:
             # the wakeup is spent once the queue is found empty, so the next burst gets its own
             session.handler.on_any_event(FileModifiedEvent(str(root / 'a.csv')))
             assert loop.wakeups == 2
+
+    def test_a_folder_whose_events_were_lost_is_scanned(self) -> None:
+        with self.folder_with_three_csvs() as root:
+            (root / '.ontrail').write_text('./\n*.csv\n', encoding='utf-8')
+            trail = Trail(root)
+            session = trail.watchdog.session
+            # nothing is watched, so the session hears of the new file only through its folder
+            session.prepare(LoopThatCountsWakeups())
+            csv = root / 'new.csv'
+            csv.write_text('new\n', encoding='utf-8')
+            previous = len(trail.events)
+            session.handler.on_any_event(DirModifiedEvent(str(root), is_synthetic=True))
+            with pytest.warns(UserWarning, match='Changes were lost'):
+                session.consume()
+            [event] = trail.events.select[previous:]
+            assert isinstance(event, AddAssetEvent)
+            assert event.entry is trail.assets[csv]
 
     @pytest.mark.parametrize('offtrail', ['', '.*\n!.hidden/\n'])
     def test_new_files_in_an_included_hidden_folder_are_seen(self, offtrail: str) -> None:

@@ -15,7 +15,8 @@ from watchdog.events import FileSystemEvent, FileSystemEventHandler
 
 from trail import Trail
 from trail.event import FileAccessEvent, WatchdogEvent
-from trail.macos.observer import MacObserver
+from trail.macos.observer import MacObserver, _MacEmitter
+from trail.macos.translate import Flag
 
 from .labels import event_labels
 
@@ -185,6 +186,24 @@ class TestMacObserver:
             for label in collector.labels
             if 'inner.csv' in label
         ]
+
+    def test_dropped_events_are_told_of_the_watched_folder(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            tmp_path: Path,
+    ) -> None:
+        observer.states.pin([tmp_path])
+        observer.schedule(collector, str(tmp_path), recursive=False)
+        [emitter] = observer.emitters
+        assert isinstance(emitter, _MacEmitter)
+        # no test can make macOS drop events, so the batches are built
+        flags: list[int] = [Flag.MUST_SCAN | Flag.IS_DIRECTORY]
+        emitter.events_callback([str(tmp_path / 'deep')], [None], flags, [0])
+        # macOS can name a folder above the watched one
+        emitter.events_callback([os.sep], [None], flags, [0])
+        collector.wait_for_label('modified .')
+        assert collector.labels == ['modified .']
 
 
 class TestLongWrite:

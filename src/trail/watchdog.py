@@ -750,7 +750,9 @@ class Handler(FileSystemEventHandler):
         - A rename between two child names of one dirasset counts as `moved`.
         - A rename away from a child name counts as `deleted`.
         - A folder moved counts once as `moved`. It is also queued if one end is outside every
-          dirasset. Any other folder event inside is dropped, since the file events say the same.
+          dirasset.
+        - A folder that was modified lost events. It is queued, so the session warns about it. Any
+          other folder event inside is dropped, since the file events say the same.
         - A file that is not a child is queued like any other.
 
         Args:
@@ -785,7 +787,8 @@ class Handler(FileSystemEventHandler):
         accesses = session.accesses
         if event.event_type != 'moved':
             if event.is_directory:
-                return True
+                is_counted = event.event_type != 'modified'
+                return is_counted
             if not self.is_child(roots[source_root], source):
                 return False
             # an access closes after it goes quiet, so a dirasset has no use for closes. An open
@@ -1587,6 +1590,8 @@ class WatchdogSession(Session):
 
         - A created directory that is a tracked dirasset moved from another watch is applied as that
           move. The dirasset's access at the old path is logged first.
+        - A modified directory is one whose events were lost. It is scanned for new files, unless
+          it is inside a dirasset. Nothing is logged.
         - The watches are reconciled afterward. A watched directory may have come or gone.
         - A creation or a move then scans the new path.
         - A move also repaths the assets that were under the old path.
@@ -1596,6 +1601,13 @@ class WatchdogSession(Session):
         """
         trail = self._trail
         source = Path(event.src_path).resolve()
+        if event.event_type == "modified":
+            message = f"{source} changed faster than Trail could read. Changes were lost"
+            warnings.warn(message, stacklevel=2)
+            if self.enclosing(str(source)) is None:
+                with suppress(FileNotFoundError, NotADirectoryError):
+                    trail.assets.scan(source)
+            return
         if event.event_type == "created":
             returned = self.returned(source)
             if returned is not None:

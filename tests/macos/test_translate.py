@@ -496,3 +496,67 @@ class TestDeletions:
                 'modified cube.zarr/zarr.json',
                 'closed cube.zarr/zarr.json',
             ]
+
+
+class TestDroppedEvents:
+    """What is found out after FSEvents dropped the events of a folder."""
+
+    def test_known_files_are_compared_again(self, tmp_path: Path) -> None:
+        files = {
+            name: tmp_path / f'{name}.csv'
+            for name in ('written', 'renamed', 'deleted', 'unchanged')
+        }
+        for file in files.values():
+            file.write_text('old\n', encoding='utf-8')
+        [translator] = translators_that_track(files.values(), 1)
+        files['written'].write_text('longer than before\n', encoding='utf-8')
+        deep = tmp_path / 'deep'
+        deep.mkdir()
+        files['renamed'].rename(deep / 'renamed.csv')
+        # made before the deletion, since Linux would give it the inode of the deleted file
+        (tmp_path / 'new.csv').touch()
+        files['deleted'].unlink()
+        dropped = Native(path=str(tmp_path), inode=None, flags=Flag.MUST_SCAN | FOLDER)
+        events: list[FileSystemEvent] = translator.translate([dropped])
+        assert event_labels(events, tmp_path) == [
+            'modified written.csv',
+            'closed written.csv',
+            'moved renamed.csv deep/renamed.csv',
+            # the folder comes last. The session looks for new files in it
+            'modified .',
+        ]
+        let_time_pass(translator, translator.hold)
+        events = translator.expire()
+        assert event_labels(events, tmp_path) == ['deleted deleted.csv']
+        assert translator.expire() == []
+
+    @pytest.mark.parametrize('is_recursive', [False, True])
+    def test_a_missing_file_is_looked_for_as_deep_as_the_watch_goes(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+            is_recursive: bool,
+    ) -> None:
+        deep = tmp_path / 'deep'
+        deep.mkdir()
+        data.rename(deep / 'data.csv')
+        dropped = Native(path=str(tmp_path), inode=None, flags=Flag.MUST_SCAN | FOLDER)
+        events: list[FileSystemEvent] = translator.translate([dropped], is_recursive)
+        expected = ['modified .']
+        if is_recursive:
+            expected.insert(0, 'moved data.csv deep/data.csv')
+        assert event_labels(events, tmp_path) == expected
+        assert bool(translator.held) != is_recursive
+
+    def test_a_folder_above_every_known_path_can_be_named(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        data.write_text('longer than before\n', encoding='utf-8')
+        dropped = Native(path=os.sep, inode=None, flags=Flag.MUST_SCAN | FOLDER)
+        events: list[FileSystemEvent] = translator.translate([dropped])
+        assert event_labels(events[:2], tmp_path) == ['modified data.csv', 'closed data.csv']
+        assert events[2].src_path == os.sep
