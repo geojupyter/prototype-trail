@@ -17,7 +17,7 @@ The [report](../report/12-23-1-macos-support.md) explains why the tests fail and
 Each step is one commit and leaves the test suite passing, except for a test of the welcome message that also fails on `slice/ai`.
 
 - [x] Step 1: Report, plan and working note
-- [ ] Step 2: Compare each path with what it held before (`trail.macos.states`, `trail.macos.translate`)
+- [x] Step 2: Compare each path with what it held before (`trail.macos.states`, `trail.macos.translate`)
 - [ ] Step 3: Watch directories on macOS with Trail's own observer (`trail.observer`, `trail.macos.observer`)
 - [ ] Step 4: Wait for the last changes when a session stops
 - [ ] Step 5: Keep a long write of a new file in one record

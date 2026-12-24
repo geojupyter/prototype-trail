@@ -1,0 +1,450 @@
+from __future__ import annotations
+
+import itertools
+import os
+from collections.abc import Iterable
+from pathlib import Path
+
+import pytest
+from watchdog.events import FileSystemEvent
+
+from trail.macos.translate import Flag, Native, Translator
+
+from .labels import event_labels
+
+CREATED = Flag.CREATED
+MODIFIED = Flag.MODIFIED
+REMOVED = Flag.REMOVED
+RENAMED = Flag.RENAMED
+FOLDER = Flag.IS_DIRECTORY
+# a change of permissions, owner or times. Trail has no name for it, since it reports nothing
+METADATA = 0x400
+
+
+def native_event(
+        path: Path,
+        flags: int,
+        inode: int | None = None,
+) -> Native:
+    """Build the event FSEvents gives for a path, with the inode there now unless one is given."""
+    if inode is None:
+        inode = path.lstat().st_ino
+    out = Native(path=str(path), inode=inode, flags=flags)
+    return out
+
+
+def translators_that_track(
+        paths: Iterable[Path],
+        count: int,
+) -> list[Translator]:
+    """Return new translators that all track these paths as they are now."""
+    paths = list(paths)
+    out = []
+    for _ in range(count):
+        translator = Translator()
+        translator.states.pin(paths)
+        out.append(translator)
+    return out
+
+
+def let_time_pass(
+        translator: Translator,
+        seconds: float,
+) -> None:
+    """Move everything a translator waits for this many seconds closer."""
+    for path in translator.held:
+        translator.held[path] -= seconds
+
+
+@pytest.fixture
+def data(tmp_path: Path) -> Path:
+    """The file `data.csv`, which exists before anything is watched."""
+    out = tmp_path / 'data.csv'
+    out.write_text('old\n', encoding='utf-8')
+    return out
+
+
+@pytest.fixture
+def translator(data: Path) -> Translator:
+    """A translator for a Trail that tracks `data.csv`."""
+    [out] = translators_that_track([data], 1)
+    return out
+
+
+class TestWrites:
+    """When a file counts as written."""
+
+    def test_a_write_to_a_tracked_file_is_reported_once(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        data.write_text('longer than before\n', encoding='utf-8')
+        batch = [native_event(data, MODIFIED)]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == ['modified data.csv', 'closed data.csv']
+        # FSEvents repeats old flags with later news of the same file
+        os.chmod(data, 0o600)
+        batch = [native_event(data, CREATED | MODIFIED | METADATA)]
+        assert translator.translate(batch) == []
+
+    def test_a_new_file_is_reported_as_written_and_closed(
+            self,
+            translator: Translator,
+            tmp_path: Path,
+    ) -> None:
+        new = tmp_path / 'new.csv'
+        new.write_text('new\n', encoding='utf-8')
+        batch = [native_event(new, CREATED | MODIFIED)]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == [
+            'created new.csv',
+            'modified new.csv',
+            'closed new.csv',
+        ]
+
+    def test_a_new_file_is_written_once_it_is_closed(
+            self,
+            translator: Translator,
+            tmp_path: Path,
+    ) -> None:
+        new = tmp_path / 'new.csv'
+        with new.open('w', encoding='utf-8') as file:
+            file.write('first\n')
+            file.flush()
+            events: list[FileSystemEvent] = translator.translate([native_event(new, CREATED)])
+            assert event_labels(events, tmp_path) == ['created new.csv']
+        # the size and the mtime are the ones seen while it was open
+        events = translator.translate([native_event(new, CREATED | MODIFIED)])
+        assert event_labels(events, tmp_path) == ['modified new.csv', 'closed new.csv']
+
+    def test_a_write_to_an_unknown_old_file_is_not_a_creation(
+            self,
+            translator: Translator,
+            tmp_path: Path,
+    ) -> None:
+        old = tmp_path / 'old.csv'
+        old.write_text('old\n', encoding='utf-8')
+        events: list[FileSystemEvent] = translator.translate([native_event(old, MODIFIED)])
+        assert event_labels(events, tmp_path) == ['modified old.csv', 'closed old.csv']
+
+    def test_a_new_link_is_whole(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        link = tmp_path / 'link.csv'
+        link.symlink_to(data)
+        events: list[FileSystemEvent] = translator.translate([native_event(link, CREATED)])
+        assert event_labels(events, tmp_path) == ['created link.csv']
+
+    def test_a_path_that_cannot_be_looked_up_reports_nothing(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        batch = [native_event(data, MODIFIED | RENAMED)]
+        os.chmod(tmp_path, 0)
+        try:
+            if os.access(data, os.F_OK):
+                pytest.skip('this user may look into any folder')
+            assert translator.translate(batch) == []
+            assert translator.remaining() is None
+        finally:
+            os.chmod(tmp_path, 0o700)
+
+
+class TestSaves:
+    """A program that saves a tracked file by putting another file in its place."""
+
+    @pytest.mark.parametrize('is_old_inode', [False, True])
+    def test_a_file_renamed_onto_a_tracked_one_replaces_it(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+            is_old_inode: bool,
+    ) -> None:
+        old = data.stat().st_ino
+        staged = tmp_path / 'data.tmp'
+        staged.write_text('saved by a program\n', encoding='utf-8')
+        new = staged.stat().st_ino
+        staged.replace(data)
+        # which of the two items FSEvents names at the tracked path is not documented
+        named = new
+        if is_old_inode:
+            named = old
+        batch = [
+            native_event(staged, CREATED | MODIFIED | RENAMED, new),
+            native_event(data, RENAMED, named),
+        ]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == [
+            'modified data.tmp',
+            'closed data.tmp',
+            'moved data.tmp data.csv',
+        ]
+        assert translator.remaining() is None
+
+    def test_a_file_replaced_from_an_unwatched_folder_is_written(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+            tmp_path_factory: pytest.TempPathFactory,
+    ) -> None:
+        staged = tmp_path_factory.mktemp('elsewhere') / 'data.tmp'
+        staged.write_text('saved by a program\n', encoding='utf-8')
+        staged.replace(data)
+        events: list[FileSystemEvent] = translator.translate([native_event(data, RENAMED)])
+        assert event_labels(events, tmp_path) == ['modified data.csv', 'closed data.csv']
+
+    def test_a_tracked_file_moved_aside_for_a_new_one_keeps_its_path(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        old = data.stat().st_ino
+        backup = tmp_path / 'data.csv~'
+        data.rename(backup)
+        data.write_text('saved by an editor\n', encoding='utf-8')
+        batch = [
+            native_event(data, RENAMED, old),
+            native_event(backup, RENAMED, old),
+            native_event(data, CREATED | MODIFIED),
+        ]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert sorted(event_labels(events, tmp_path)) == [
+            'closed data.csv',
+            'created data.csv~',
+            'modified data.csv',
+        ]
+
+
+class TestMoves:
+    """How a file or folder is followed to its new path."""
+
+    @pytest.mark.parametrize('order', [(0, 1), (1, 0)])
+    @pytest.mark.parametrize('is_split', [False, True])
+    def test_the_two_paths_of_a_rename_make_one_move(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+            order: tuple[int, int],
+            is_split: bool,
+    ) -> None:
+        renamed = tmp_path / 'renamed.csv'
+        inode = data.stat().st_ino
+        data.rename(renamed)
+        halves = [
+            native_event(data, RENAMED, inode),
+            native_event(renamed, RENAMED, inode),
+        ]
+        batch = [
+            halves[index]
+            for index in order
+        ]
+        batches = [batch]
+        if is_split:
+            batches = [batch[:1], batch[1:]]
+        events: list[FileSystemEvent] = []
+        for batch in batches:
+            events += translator.translate(batch)
+        assert event_labels(events, tmp_path) == ['moved data.csv renamed.csv']
+        assert translator.remaining() is None
+
+    def test_an_untracked_file_is_followed_too(
+            self,
+            translator: Translator,
+            tmp_path: Path,
+    ) -> None:
+        old = tmp_path / 'draft.csv'
+        old.write_text('draft\n', encoding='utf-8')
+        inode = old.stat().st_ino
+        new = tmp_path / 'final.csv'
+        old.rename(new)
+        # the paths can come in two batches, and nothing was known about the file
+        assert translator.translate([native_event(old, RENAMED, inode)]) == []
+        assert translator.remaining()
+        events: list[FileSystemEvent] = translator.translate([native_event(new, RENAMED)])
+        assert event_labels(events, tmp_path) == ['moved draft.csv final.csv']
+
+    def test_a_file_renamed_away_and_back_is_still_followed(
+            self,
+            translator: Translator,
+            tmp_path: Path,
+    ) -> None:
+        file = tmp_path / 'draft.csv'
+        file.write_text('draft\n', encoding='utf-8')
+        away = tmp_path / 'away.csv'
+        file.rename(away)
+        renamed = native_event(away, RENAMED)._replace(path=str(file))
+        assert translator.translate([renamed]) == []
+        away.rename(file)
+        assert translator.translate([renamed]) == []
+        # it is where it was, so nothing is held
+        assert translator.remaining() is None
+        file.write_text('longer than before\n', encoding='utf-8')
+        batch = [native_event(file, RENAMED | MODIFIED)]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == ['modified draft.csv', 'closed draft.csv']
+
+    def test_a_folder_moves_as_one_with_what_is_in_it(self, tmp_path: Path) -> None:
+        file = tmp_path / 'raw' / 'deep' / 'a.csv'
+        file.parent.mkdir(parents=True)
+        file.write_text('a\n', encoding='utf-8')
+        [translator] = translators_that_track([file], 1)
+        folder = tmp_path / 'raw'
+        inode = folder.stat().st_ino
+        destination = tmp_path / 'clean'
+        folder.rename(destination)
+        moved = destination / 'deep' / 'a.csv'
+        with moved.open('a', encoding='utf-8') as handle:
+            handle.write('one more line\n')
+        batch = [
+            # FSEvents gives no order. The file is named before the folder that took it along
+            native_event(moved, MODIFIED),
+            native_event(destination, RENAMED | FOLDER, inode),
+            native_event(folder, RENAMED | FOLDER, inode),
+        ]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == [
+            'moved raw clean',
+            'modified clean/deep/a.csv',
+            'closed clean/deep/a.csv',
+        ]
+
+    def test_a_write_just_before_a_folder_moves_is_reported_at_the_old_path(
+            self,
+            tmp_path: Path,
+    ) -> None:
+        file = tmp_path / 'raw' / 'a.csv'
+        file.parent.mkdir()
+        file.write_text('a\n', encoding='utf-8')
+        [translator] = translators_that_track([file], 1)
+        written = file.stat().st_ino
+        file.write_text('longer than before\n', encoding='utf-8')
+        folder = tmp_path / 'raw'
+        inode = folder.stat().st_ino
+        destination = tmp_path / 'clean'
+        folder.rename(destination)
+        batch = [
+            native_event(file, MODIFIED, written),
+            native_event(folder, RENAMED | FOLDER, inode),
+            native_event(destination, RENAMED | FOLDER, inode),
+        ]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == [
+            'modified raw/a.csv',
+            'closed raw/a.csv',
+            'moved raw clean',
+        ]
+
+    def test_a_folder_that_arrives_is_reported_with_its_files(
+            self,
+            translator: Translator,
+            tmp_path: Path,
+            tmp_path_factory: pytest.TempPathFactory,
+    ) -> None:
+        folder = tmp_path_factory.mktemp('elsewhere') / 'survey'
+        folder.mkdir()
+        (folder / 'a.csv').write_text('a\n', encoding='utf-8')
+        destination = tmp_path / 'survey'
+        folder.rename(destination)
+        # FSEvents names only the folder
+        batch = [native_event(destination, RENAMED | FOLDER)]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == ['created survey', 'created survey/a.csv']
+
+
+class TestDeletions:
+    """When a path counts as deleted."""
+
+    def test_a_deleted_file_is_not_also_reported_as_created(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        batch = [native_event(data, CREATED | MODIFIED | REMOVED)]
+        data.unlink()
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == ['deleted data.csv']
+
+    def test_a_write_just_before_the_deletion_of_a_new_file_is_kept(
+            self,
+            translator: Translator,
+            tmp_path: Path,
+    ) -> None:
+        new = tmp_path / 'new.csv'
+        new.touch()
+        created = native_event(new, CREATED)
+        translator.translate([created])
+        new.write_text('new\n', encoding='utf-8')
+        new.unlink()
+        batch = [created._replace(flags=CREATED | MODIFIED | REMOVED)]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == [
+            'modified new.csv',
+            'closed new.csv',
+            'deleted new.csv',
+        ]
+
+    def test_a_vanished_file_is_deleted_if_it_does_not_show_up(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+            tmp_path_factory: pytest.TempPathFactory,
+    ) -> None:
+        inode = data.stat().st_ino
+        data.rename(tmp_path_factory.mktemp('trash') / 'data.csv')
+        # FSEvents says that it was renamed, and never where to
+        assert translator.translate([native_event(data, RENAMED, inode)]) == []
+        assert translator.expire() == []
+        remaining = translator.remaining()
+        assert remaining is not None
+        assert 0 < remaining <= translator.hold
+        let_time_pass(translator, translator.hold)
+        events: list[FileSystemEvent] = translator.expire()
+        assert event_labels(events, tmp_path) == ['deleted data.csv']
+        assert translator.remaining() is None
+
+    def test_a_folder_made_again_was_deleted_first(self, tmp_path: Path) -> None:
+        store = tmp_path / 'cube.zarr'
+        store.mkdir()
+        chunk = store / 'zarr.json'
+        chunk.write_text('{}', encoding='utf-8')
+        orders = list(itertools.permutations(range(4)))
+        translators = translators_that_track([store, chunk], len(orders))
+        store_inode = store.stat().st_ino
+        chunk_inode = chunk.stat().st_ino
+        # the old folder is moved out of sight, since Linux would give its inode to the new one
+        store.rename(tmp_path.parent / f'{tmp_path.name}-old')
+        store.mkdir()
+        chunk.write_text('{"a": 1}', encoding='utf-8')
+        batch = [
+            native_event(store, REMOVED | FOLDER, store_inode),
+            native_event(chunk, REMOVED, chunk_inode),
+            native_event(store, CREATED | FOLDER),
+            native_event(chunk, CREATED | MODIFIED),
+        ]
+        for order, translator in zip(orders, translators, strict=True):
+            shuffled = [
+                batch[index]
+                for index in order
+            ]
+            events: list[FileSystemEvent] = translator.translate(shuffled)
+            assert event_labels(events, tmp_path) == [
+                'deleted cube.zarr/zarr.json',
+                'deleted cube.zarr',
+                'created cube.zarr',
+                'created cube.zarr/zarr.json',
+                'modified cube.zarr/zarr.json',
+                'closed cube.zarr/zarr.json',
+            ]
