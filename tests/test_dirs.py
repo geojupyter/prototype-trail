@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from trail import Trail
+from trail.asset import Asset, DirAsset
 from trail.dir import Dir
 from trail.event import AddDirEvent, Event, RemoveDirEvent, WatchdogEvent
 
@@ -57,13 +58,13 @@ class TestDirs:
         with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
             assert trail.ontrail.add('raw') == ['raw/']
-            addition = trail.events.select[-1]
+            addition: AddDirEvent = trail.events.select[-1]
             assert isinstance(addition, AddDirEvent)
             assert addition.entry is trail.dirs[root / 'raw']
             assert addition.rule == 'raw/'
             first = addition.entry.id
             trail.ontrail.remove('raw/')
-            removal = trail.events.select[-1]
+            removal: RemoveDirEvent = trail.events.select[-1]
             assert isinstance(removal, RemoveDirEvent)
             assert removal.entry is addition.entry
             assert root / 'raw' not in trail.dirs
@@ -75,7 +76,7 @@ class TestDirs:
     def test_a_scope_of_a_live_dir_logs_no_dir_event(self) -> None:
         with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
-            data = trail.dirs[root / 'data']
+            data: Dir = trail.dirs[root / 'data']
             count = len(trail.events)
             trail.ontrail.add('data/*.png')
             assert trail.dirs[root / 'data'] is data
@@ -86,7 +87,7 @@ class TestDirs:
         with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
             trail.ontrail.add('raw/*.tif')
-            addition = trail.events.select[-1]
+            addition: AddDirEvent = trail.events.select[-1]
             assert isinstance(addition, AddDirEvent)
             assert addition.rule == 'raw/*.tif'
             assert not trail.dirs[root / 'raw'].root
@@ -120,13 +121,14 @@ class TestDirs:
     def test_a_directory_asset_is_never_a_dir(self) -> None:
         with self.project_with_data_and_raw_folders() as root:
             trail = Trail(root)
-            data = trail.dirs[root / 'data']
+            data: Dir = trail.dirs[root / 'data']
             with pytest.warns(UserWarning, match='tracking data whole untracks 1 asset inside it'):
                 table = trail.ontrail(root / 'data')
+            assert isinstance(table, DirAsset)
             assert table.is_directory
             assert root / 'data' / 'a.csv' not in trail.assets
             assert root / 'data' not in trail.dirs
-            removal = trail.events.select[-1]
+            removal: RemoveDirEvent = trail.events.select[-1]
             assert isinstance(removal, RemoveDirEvent)
             assert removal.entry is data
             assert "'data/' names a directory asset" in trail.ontrail.warnings[0]
@@ -138,8 +140,8 @@ class TestDirs:
         async def run() -> None:
             with self.project_with_data_and_raw_folders() as root:
                 trail = Trail(root)
-                data = trail.dirs[root / 'data']
-                asset = trail.assets[root / 'data' / 'a.csv']
+                data: Dir = trail.dirs[root / 'data']
+                asset: Asset = trail.assets[root / 'data' / 'a.csv']
                 assert trail.watchdog.session.start()
                 count = len(trail.events)
                 renamed = root / 'renamed'
@@ -183,7 +185,7 @@ class TestDirs:
         async def run() -> None:
             with self.project_with_data_and_raw_folders() as root:
                 trail = Trail(root)
-                data = trail.dirs[root / 'data']
+                data: Dir = trail.dirs[root / 'data']
                 assert trail.watchdog.session.start()
                 count = len(trail.events)
                 shutil.rmtree(root / 'data')
@@ -196,12 +198,13 @@ class TestDirs:
                 await asyncio.sleep(trail.watchdog.session.debounce * 3)
                 await trail.watchdog.session.stop()
                 # the Dir's own watch and its parent's both see the deletion
-                deletions = [
+                [deletion] = [
                     event
                     for event in trail.events.select[count:]
                     if event.entry is data
                 ]
-                assert [event.event_type for event in deletions] == ['deleted']
+                assert isinstance(deletion, WatchdogEvent)
+                assert deletion.event_type == 'deleted'
                 assert trail.dirs[root / 'data'] is data
 
         asyncio.run(run())

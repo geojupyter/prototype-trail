@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,13 +11,13 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from trail import Trail
-from trail.asset import Asset, Assets
+from trail.asset import Asset, DirAsset
 from trail.checkpoint import Checkpoint
 from trail.event import (
     AddAssetEvent,
     AddDirEvent,
     DirectoryAccessEvent,
-    Events,
+    Event,
     RemoveAssetEvent,
     RemoveDirEvent,
     WatchdogEvent,
@@ -39,7 +39,7 @@ class TestTrail:
             yield root
 
     @staticmethod
-    def collection_as_list(collection: Events | Assets) -> list:
+    def collection_as_list[V](collection: Iterable[V]) -> list[V]:
         """The events or assets of `collection` as a list."""
         return list(collection)
 
@@ -77,8 +77,8 @@ class TestTrail:
             with self.folder_with_dataset_csv() as root:
                 csv = root / "dataset.csv"
                 trail = Trail()
-                entry = trail.ontrail(csv)
-                addition = trail.events.select[0]
+                entry: Asset = trail.ontrail(csv)
+                addition: AddAssetEvent = trail.events.select[0]
                 assert isinstance(addition, AddAssetEvent)
                 assert addition.entry is entry
                 assert trail.watchdog.session.observer.is_alive()
@@ -104,7 +104,7 @@ class TestTrail:
             with self.folder_with_dataset_csv() as root:
                 csv = root / "dataset.csv"
                 trail = Trail()
-                entry = trail.ontrail(csv)
+                entry: Asset = trail.ontrail(csv)
                 assert trail.watchdog.session.is_active
                 assert trail.watchdog.session.observer.is_alive()
                 previous = len(trail.events)
@@ -124,7 +124,7 @@ class TestTrail:
         with self.folder_with_dataset_csv() as root:
             csv = root / 'dataset.csv'
             trail = Trail()
-            entry = trail.ontrail(csv)
+            entry: Asset = trail.ontrail(csv)
             assert not trail.watchdog.session.start()
             assert not trail.watchdog.session.is_active
             assert root in trail.watchdog.desired()
@@ -151,7 +151,7 @@ class TestTrail:
         with self.folder_with_dataset_csv() as root:
             csv = root / 'dataset.csv'
             trail = Trail()
-            entry = trail.ontrail(csv)
+            entry: Asset = trail.ontrail(csv)
             assert not trail.watchdog.session.is_active
 
             async def run() -> None:
@@ -211,7 +211,7 @@ class TestTrail:
             with self.folder_with_dataset_csv() as root:
                 csv = root / "dataset.csv"
                 trail = Trail(root)
-                entry = trail.ontrail(csv)
+                entry: Asset = trail.ontrail(csv)
                 previous = len(trail.events)
                 with csv.open(encoding="utf-8") as stream:
                     assert stream.read() == "name,value\nexample,42\n"
@@ -262,7 +262,7 @@ class TestTrail:
                            event.to_record()
                            for event in restored.events
                        ] == records
-                restored_entry = restored.assets[csv]
+                restored_entry: Asset = restored.assets[csv]
                 assert restored_entry.id == entry.id
                 # the first event adds the project directory's Dir
                 assert all(
@@ -299,13 +299,13 @@ class TestTrail:
                 other_csv.write_text('name,value\nother,7\n', encoding='utf-8')
                 # the reopened Trail rescans for csv files, which must not bring this one back
                 trail = Trail(root, ontrail='general')
-                entry = trail.ontrail(csv)
-                other_entry = trail.ontrail(other_csv)
+                entry: Asset = trail.ontrail(csv)
+                other_entry: Asset = trail.ontrail(other_csv)
                 trail.offtrail(csv)
                 await trail.watchdog.session.stop()
                 restored = Trail(root)
                 assert csv not in restored.assets
-                removal = restored.events.select[-1]
+                removal: RemoveAssetEvent = restored.events.select[-1]
                 assert isinstance(removal, RemoveAssetEvent)
                 assert removal.entry.id == entry.id
                 previous = len(restored.events)
@@ -338,14 +338,14 @@ class TestTrail:
             assert root / 'dataset.csv' in trail.assets
             # the project directory is a Dir, not an asset, and it is the first thing logged
             assert root not in trail.assets
-            addition = trail.events.select[0]
+            addition: AddDirEvent = trail.events.select[0]
             assert isinstance(addition, AddDirEvent)
             assert addition.entry is trail.dirs[root]
             assert addition.rule == './'
             # removing it is logged, and is not retroactive
             with pytest.warns(UserWarning, match="leaves 1 asset tracked; offtrail removes it"):
                 assert trail.ontrail.remove('./') == ['./']
-            removal = trail.events.select[-1]
+            removal: RemoveDirEvent = trail.events.select[-1]
             assert isinstance(removal, RemoveDirEvent)
             assert removal.entry is addition.entry
             assert root / 'dataset.csv' in trail.assets
@@ -400,18 +400,18 @@ class TestTrail:
         with self.folder_with_dataset_csv() as root:
             csv = root / 'dataset.csv'
             trail = Trail(root, ontrail='general')
-            original_entry = trail.ontrail(csv)
+            original_entry: Asset = trail.ontrail(csv)
             trail.offtrail(csv)
-            current_entry = trail.ontrail(csv)
+            current_entry: Asset = trail.ontrail(csv)
             assert current_entry.id != original_entry.id
             history = trail.events.jsonl.path.read_bytes()
             csv.unlink()
 
             restored = Trail(root)
             # the first event adds the project directory's Dir
-            addition = restored.events.select[1]
-            removal = restored.events.select[2]
-            readdition = restored.events.select[3]
+            addition: AddAssetEvent = restored.events.select[1]
+            removal: RemoveAssetEvent = restored.events.select[2]
+            readdition: AddAssetEvent = restored.events.select[3]
             assert isinstance(addition, AddAssetEvent)
             assert isinstance(removal, RemoveAssetEvent)
             assert isinstance(readdition, AddAssetEvent)
@@ -432,7 +432,7 @@ class TestTrail:
                 # track the dataset.csv inside th workspace
                 csv = root / "dataset.csv"
                 trail = Trail(root)
-                entry = trail.ontrail(csv)
+                entry: Asset = trail.ontrail(csv)
                 previous = len(trail.events)
                 with csv.open(encoding="utf-8") as stream:
                     assert stream.read() == "name,value\nexample,42\n"
@@ -465,13 +465,13 @@ class TestTrail:
             positions = trail.events.select
             assert self.collection_as_list(positions[:]) == []
             trail.ontrail(csv)
-            first = positions[-1]
+            first: AddAssetEvent = positions[-1]
             trail.ontrail(other_csv)
-            second = positions[-1]
+            second: AddAssetEvent = positions[-1]
             trail.offtrail(csv)
-            third = positions[-1]
+            third: RemoveAssetEvent = positions[-1]
             trail.ontrail(csv)
-            fourth = positions[-1]
+            fourth: AddAssetEvent = positions[-1]
 
             assert positions[0] is first
             assert positions[-1] is fourth
@@ -519,15 +519,15 @@ class TestTrail:
             assert trail.ontrail() == []
             assert trail.offtrail() == []
             assert trail.offtrail(missing_csv) == []
-            first = trail.ontrail(csv)
+            first: Asset = trail.ontrail(csv)
             assert first is trail.assets[csv]
             assert trail.ontrail(csv) is first
             assert len(trail.events) == 1
             assert trail.ontrail(csv, csv) == [first]
             assert len(trail.events) == 1
 
-            added = trail.ontrail(other_csv, csv, other_csv)
-            second = trail.assets[other_csv]
+            added: list[Asset] = trail.ontrail(other_csv, csv, other_csv)
+            second: Asset = trail.assets[other_csv]
             assert isinstance(added, list)
             assert added == [second, first]
             assert len(trail.events) == 2
@@ -537,10 +537,11 @@ class TestTrail:
             assert trail.offtrail(missing_csv, other_csv) == [second]
             assert len(trail.assets) == 0
 
-            readded = trail.ontrail(csv, other_csv)
+            readded: list[Asset] = trail.ontrail(csv, other_csv)
             assert isinstance(readded, list)
             assert readded == [trail.assets[csv], trail.assets[other_csv]]
             removed = trail.offtrail(other_csv, csv, other_csv)
+            assert isinstance(removed, list)
             assert isinstance(removed, list)
             assert removed == readded[::-1]
             assert len(trail.assets) == 0
@@ -551,7 +552,7 @@ class TestTrail:
             with self.folder_with_dataset_csv() as root:
                 csv = root / 'dataset.csv'
                 trail = Trail(root)
-                entry = trail.ontrail(csv)
+                entry: Asset = trail.ontrail(csv)
                 previous = len(trail.events)
                 with csv.open(encoding='utf-8') as stream:
                     assert stream.read() == 'name,value\nexample,42\n'
@@ -611,9 +612,10 @@ class TestTrail:
             directory.mkdir()
             trail = Trail()
             assets = trail.assets.select
-            first = trail.ontrail(csv)
-            second = trail.ontrail(other_csv)
+            first: Asset = trail.ontrail(csv)
+            second: Asset = trail.ontrail(other_csv)
             tracked_directory = trail.ontrail(directory)
+            assert isinstance(tracked_directory, DirAsset)
 
             assert tracked_directory.is_directory
             assert not first.is_directory
@@ -627,7 +629,7 @@ class TestTrail:
 
             trail.offtrail(csv)
             assert self.collection_as_list(assets[:]) == [second, tracked_directory]
-            readded = trail.ontrail(csv)
+            readded: Asset = trail.ontrail(csv)
             assert readded.id != first.id
             # files and directories are interleaved in the order they were tracked
             assert self.collection_as_list(assets[:]) == [second, tracked_directory, readded]
@@ -644,7 +646,7 @@ class TestTrail:
             folder.mkdir()
             inner.write_text('name,value\ninner,1\n', encoding='utf-8')
             trail = Trail(root, ontrail=None)
-            tracked = trail.ontrail(inner, csv)
+            tracked: list[Asset] = trail.ontrail(inner, csv)
 
             renamed = root / 'renamed'
             folder.rename(renamed)
@@ -665,10 +667,11 @@ class TestTrail:
             path.mkdir()
             trail = Trail()
             directory = trail.ontrail(path)
+            assert isinstance(directory, DirAsset)
             assert directory.is_directory
             path.rmdir()
             path.write_text('name,value\nnow,1\n', encoding='utf-8')
-            events = list(trail.events)
+            events: list[Event] = list(trail.events)
             asset = Asset.from_path(path, trail=trail)
             asset._register()
 
@@ -699,8 +702,8 @@ class TestTrail:
                 # the removals below must not be recorded
                 await trail.watchdog.session.stop()
 
-                file_entry = trail.assets[tsv]
-                nested_entry = trail.assets[nested]
+                file_entry: Asset = trail.assets[tsv]
+                nested_entry: Asset = trail.assets[nested]
                 assert self.collection_as_list(trail.assets) == [file_entry, nested_entry]
                 # a new subfolder of a root is watched, but it is not a Dir
                 assert list(trail.dirs.path2entry) == [root]
@@ -736,8 +739,9 @@ class TestTrail:
             folder = root / 'folder'
             folder.mkdir()
             trail = Trail(root)
-            entry = trail.ontrail(csv)
+            entry: Asset = trail.ontrail(csv)
             directory = trail.ontrail(folder)
+            assert isinstance(directory, DirAsset)
             checkpoint = Checkpoint(events=self.collection_as_list(trail.events))
             identifiers = [
                 trail.id,
@@ -775,8 +779,8 @@ class TestTrail:
             csv = root / 'dataset.csv'
             # without rules, the asset's event is the only one
             trail = Trail(root, ontrail=None)
-            entry = trail.ontrail(csv)
-            event = trail.events.select[0]
+            entry: Asset = trail.ontrail(csv)
+            event: AddAssetEvent = trail.events.select[0]
             legacy_metadata = {'id': int(trail.id, 16)}
             trail.json.path.write_text(json.dumps(legacy_metadata), encoding='utf-8')
             legacy_event = event.to_record()
@@ -814,7 +818,7 @@ class TestTrail:
                 async with asyncio.timeout(5):
                     while new_file not in trail.assets:
                         await asyncio.sleep(0.01)
-                new_file_entry = trail.assets[new_file]
+                new_file_entry: Asset = trail.assets[new_file]
 
                 previous = len(trail.events)
                 with new_file.open(encoding='utf-8') as stream:
@@ -833,7 +837,7 @@ class TestTrail:
                 async with asyncio.timeout(5):
                     while nested_file not in trail.assets:
                         await asyncio.sleep(0.01)
-                nested_file_entry = trail.assets[nested_file]
+                nested_file_entry: Asset = trail.assets[nested_file]
                 await trail.watchdog.session.stop()
 
                 # the dataset.csv beside the folder is outside every root
@@ -851,7 +855,7 @@ class TestTrail:
             with self.folder_with_dataset_csv() as root:
                 csv = root / 'dataset.csv'
                 trail = Trail(root, ontrail='general')
-                entry = trail.ontrail(csv)
+                entry: Asset = trail.ontrail(csv)
                 identifier = entry.id
                 renamed = root / 'renamed.csv'
                 previous = len(trail.events)
@@ -890,7 +894,7 @@ class TestTrail:
                 inner.write_text('name,value\ninner,1\n', encoding='utf-8')
                 trail = Trail(root)
                 assert trail.watchdog.session.start()
-                inner_entry = trail.assets[inner]
+                inner_entry: Asset = trail.assets[inner]
                 identifiers = trail.assets.ids.copy()
 
                 renamed = root / 'renamed'
@@ -924,11 +928,12 @@ class TestTrail:
                 (cube / 'band' / '0').write_bytes(b'abc')
                 trail = Trail(root)
                 asset = trail.assets[cube]
+                assert isinstance(asset, DirAsset)
                 assert asset.is_directory
                 assert asset.fingerprint[:2] == (2, 5)
                 # its inside is never walked, whatever the rules say
                 assert cube / 'zarr.json' not in trail.assets
-                addition = trail.events.select[1]
+                addition: AddAssetEvent = trail.events.select[1]
                 assert addition.rule == '*.zarr'
                 assert addition.st_size == 5
                 # the project's recursive watch sees inside it
@@ -976,6 +981,7 @@ class TestTrail:
             absorbed = 'tracking table whole untracks 2 assets inside it'
             with pytest.warns(UserWarning, match=absorbed):
                 hive = trail.ontrail(table)
+            assert isinstance(hive, DirAsset)
             assert hive.is_directory
             assert trail.events.select[-1].rule is None
             # files already tracked inside are part of it now, and nothing new inside is walked

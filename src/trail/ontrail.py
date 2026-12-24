@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from functools import cache, cached_property
 from importlib.resources import files
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, overload
 
 from pathspec import PathSpec
 
@@ -154,6 +154,21 @@ class OnTrail(Rules):
 
     filename = '.ontrail'
     presets = PRESETS
+
+    @overload
+    def __call__(self) -> list[Asset]: ...
+
+    @overload
+    def __call__(self, path: PathLike, /) -> Asset: ...
+
+    @overload
+    def __call__(
+            self,
+            first: PathLike,
+            second: PathLike,
+            /,
+            *paths: PathLike,
+    ) -> list[Asset]: ...
 
     def __call__(self, *paths: PathLike) -> Asset | list[Asset]:
         """

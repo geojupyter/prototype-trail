@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from trail import Trail
-from trail.event import Events
+from trail.asset import Asset
+from trail.event import AddAssetEvent, Events
 
 
 class TestSelect:
@@ -72,8 +73,8 @@ class TestSelect:
     def test_every_term_names_its_field(self) -> None:
         with self.trail_with_timed_events() as (trail, root):
             events = trail.events
-            event = events.select[1]
-            first = events.select[0].entry
+            event: AddAssetEvent = events.select[1]
+            first: Asset = events.select[0].entry
             assert self.positions_in_log(trail, events.select(f"id={event.id}")) == [1]
             # the asset is held by reference, and compares by its id
             assert self.positions_in_log(trail, events.select(f"entry={first.id}")) == [0, 3]
@@ -218,8 +219,8 @@ class TestSelect:
     def test_assets_select_by_id_path_and_name(self) -> None:
         with self.trail_with_timed_events() as (trail, root):
             assets = trail.assets
-            b = assets[root / "b.csv"]
-            c = assets[root / "c.csv"]
+            b: Asset = assets[root / "b.csv"]
+            c: Asset = assets[root / "c.csv"]
             selection = assets.select(f"id={b.id}")
             assert type(selection) is type(assets)
             assert list(selection) == [b]

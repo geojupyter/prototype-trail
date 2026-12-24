@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from trail import Trail
+from trail.asset import Asset
 
 
 class TestOffTrail:
@@ -134,7 +135,7 @@ class TestOffTrail:
     def test_an_explicit_track_wins(self) -> None:
         with self.project_with_optional_offtrail() as root:
             trail = Trail(root)
-            asset = trail.ontrail(root / '.env')
+            asset: Asset = trail.ontrail(root / '.env')
             assert asset.path == root / '.env'
             assert root / '.env' in Trail(root).assets
 

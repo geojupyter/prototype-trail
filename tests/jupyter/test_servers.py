@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from trail import Trail
-from trail.jupyter.server import JSON, JSONs, Secret, normalize_url
+from trail.jupyter.server import JSON, JSONs, Secret, Server, normalize_url
 
 
 def write_server_runtime_file(
@@ -120,10 +120,10 @@ def test_runtime_restart_on_same_url_replaces_credentials(
     write_server_runtime_file(files.directory, tmp_path)
     servers = trail.jupyter.session.servers
     servers.refresh()
-    first = next(iter(servers.values()))
+    first: Server = next(iter(servers.values()))
     write_server_runtime_file(files.directory, tmp_path, token='replacement-secret')
     servers.refresh()
-    second = next(iter(servers.values()))
+    second: Server = next(iter(servers.values()))
     assert second is not first
     assert first.state == 'stopped'
     assert second.headers() == {'Authorization': 'token replacement-secret'}

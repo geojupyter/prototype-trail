@@ -13,8 +13,11 @@ from prompt_toolkit.document import Document
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 
+from trail.asset import Asset
 from trail.cli import main
 from trail.cli.console import Console
+from trail.dir import Dir
+from trail.event import AddAssetEvent
 from trail.trail import Trail
 
 
@@ -79,7 +82,7 @@ class TestListing:
 
     def test_a_filter_keeps_the_position_the_collection_addresses(self) -> None:
         with self.console_tracking_csvs_and_folder() as console:
-            asset = console._trail.assets[console.root / "c.csv"]
+            asset: Asset = console._trail.assets[console.root / "c.csv"]
             written = self.submit_for_output(console, f"events entry={asset.id}")
             # c.csv was tracked after two other assets, and keeps that position however few
             # are shown
@@ -95,8 +98,8 @@ class TestListing:
     def test_every_term_names_its_field(self) -> None:
         with self.console_tracking_csvs_and_folder() as console:
             trail = console._trail
-            event = trail.events.select[1]
-            asset = trail.assets[console.root / "c.csv"]
+            event: AddAssetEvent = trail.events.select[1]
+            asset: Asset = trail.assets[console.root / "c.csv"]
             assert self.listed_positions(
                 self.submit_for_output(console, f"events id={event.id}"),
             ) == [1]
@@ -137,7 +140,7 @@ class TestListing:
                 "dirs clear -f",
             )
             assert len(console._trail.dirs) == 2
-            data = console._trail.dirs[root / "data"]
+            data: Dir = console._trail.dirs[root / "data"]
             written = self.submit_for_output(console, f"events entry={data.id}")
             assert "AddDirEvent" in written
             assert "rule: data/*.csv" in written

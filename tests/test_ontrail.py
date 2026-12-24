@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from trail import Trail
+from trail.asset import Asset, DirAsset
 from trail.ontrail import PRESETS, OnTrail
 from trail.rule import Rule
 
@@ -62,7 +63,7 @@ class TestOnTrail:
             included = (root / '.ontrail').read_text(encoding='utf-8')
             excluded = (root / '.offtrail').read_text(encoding='utf-8')
             path = root / 'notes.txt'
-            asset = ontrail(path)
+            asset: Asset = ontrail(path)
             assert trail.assets[path] is asset
             assert trail.events.select[-1].rule is None
             assert offtrail(path) is asset
@@ -230,6 +231,7 @@ class TestOnTrail:
             assert '*.safe' in trail.ontrail
             # matching ignores case, so the line takes the product's upper-case suffix
             asset = trail.assets[product]
+            assert isinstance(asset, DirAsset)
             assert asset.is_directory
             assert trail.events.select[-1].rule == '*.safe'
             assert product / 'manifest.safe' not in trail.assets

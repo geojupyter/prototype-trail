@@ -7,6 +7,7 @@ from typing import ClassVar
 import pytest
 
 from trail import Trail
+from trail.asset import Asset
 from trail.cli.command import Query
 from trail.event import Event
 from trail.jupyter.event import JupyterEvent
@@ -25,6 +26,7 @@ def test_null_entry_and_unknown_schema_survive_replay(
     data['schema_id'] = 'https://schema.jupytergis.org/events/future/v7'
     message = receive_and_record(server, json.dumps(data))
     event = trail.events[message.event.id]
+    assert isinstance(event, JupyterEvent)
     assert type(event) is JupyterEvent
     assert event.schema == data['schema_id']
     assert event.entry is None
@@ -61,11 +63,12 @@ def test_jupyter_record_rebuilds_the_asset_after_log_clear(
         trail: Trail,
         server: Server,
 ) -> None:
-    asset = trail.assets[trail.dir.parent / 'map.jGIS']
+    asset: Asset = trail.assets[trail.dir.parent / 'map.jGIS']
     trail.events.clear()
     message = receive_and_record(server, map_event_json())
     reopened = Trail(trail.dir)
     event = reopened.events[message.event.id]
+    assert isinstance(event, JupyterEvent)
     assert event.entry.id == asset.id
     assert reopened.assets[asset.id] is event.entry
 
