@@ -24,7 +24,7 @@ Each step is one commit and leaves the test suite passing, except for a test of 
 - [x] Step 6: Recover when macOS dropped events
 - [x] Step 7: Follow files under names macOS does not tell apart
 - [x] Step 8: Run the test suite on Linux with a stand-in for FSEvents
-- [ ] Step 9: A script that shows what a real Mac reports
+- [x] Step 9: A script that shows what a real Mac reports
 - [ ] Step 10: Run the tests of writes, and the CI, on macOS
 - [ ] Open: Run the suite and the probe on a Mac
 - [ ] Open: One file tracked under two spellings
