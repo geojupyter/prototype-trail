@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -44,6 +45,23 @@ def pytest_configure() -> None:
 
     observer._MacEmitter.events_callback = events_callback
     observer.MacObserver._dispatch = _dispatch
+
+    from trail.jupyter import session
+
+    claim = session.JupyterSession.claim
+
+    def noted_claim(self, event) -> bool:
+        """Note how a file session is compared with the saves."""
+        run = self.runs.get(Path(event.src_path))
+        is_claimed = claim(self, event)
+        late = None
+        if run is not None:
+            late = [round(event.started.timestamp() - at, 3) for at in run.saves]
+        at = time.monotonic()
+        lines.append(f'{at:.4f} CLAIM {is_claimed} {event.event_type} of {event.src_path}, started {late} s after the saves')
+        return is_claimed
+
+    session.JupyterSession.claim = noted_claim
 
 
 @pytest.hookimpl(wrapper=True)
