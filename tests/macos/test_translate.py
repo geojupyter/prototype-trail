@@ -733,11 +733,28 @@ class TestDroppedEvents:
         data.rename(deep / 'data.csv')
         dropped = Native(path=str(tmp_path), inode=None, flags=Flag.MUST_SCAN | FOLDER)
         events: list[FileSystemEvent] = translator.translate([dropped], is_recursive)
-        expected = ['modified .']
+        expected = []
         if is_recursive:
-            expected.insert(0, 'moved data.csv deep/data.csv')
+            expected = ['moved data.csv deep/data.csv', 'modified .']
         assert event_labels(events, tmp_path) == expected
         assert bool(translator.held) != is_recursive
+
+    def test_a_folder_watched_alone_is_compared_without_the_folders_in_it(
+            self,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        # a project in the watched folder. It has a watch of its own
+        inside = tmp_path / 'project' / 'inside.csv'
+        inside.parent.mkdir()
+        inside.write_text('old\n', encoding='utf-8')
+        [translator] = translators_that_track([data, inside], 1)
+        for file in (data, inside):
+            file.write_text('longer than before\n', encoding='utf-8')
+        dropped = Native(path=str(tmp_path), inode=None, flags=Flag.MUST_SCAN | FOLDER)
+        events: list[FileSystemEvent] = translator.translate([dropped], is_recursive=False)
+        # the folder is not reported, so the session does not scan it
+        assert event_labels(events, tmp_path) == ['modified data.csv', 'closed data.csv']
 
     def test_a_folder_above_every_known_path_can_be_named(
             self,

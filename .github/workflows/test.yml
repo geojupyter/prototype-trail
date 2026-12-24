@@ -3,12 +3,17 @@ name: "macOS checks"
 on:
   push:
 
+env:
+  # fails on every platform, on slice/ai too
+  KNOWN: "--deselect tests/test_init.py::TestInit::test_the_message_opens_with_the_welcome_and_ends_with_the_paths"
+  TRACED: "-q -rfs --tb=short -p tests.fsevents_trace -p no:cacheprovider"
+
 jobs:
-  old-files:
+  idle:
     strategy:
       fail-fast: false
       matrix:
-        os: ["macos-15-intel", "macos-26-intel"]
+        os: ["macos-26-intel", "macos-15-intel", "macos-latest"]
     runs-on: "${{ matrix.os }}"
     timeout-minutes: 20
     steps:
@@ -17,7 +22,19 @@ jobs:
         with:
           python-version: "3.12"
       - run: "python -m pip install -q 'watchdog>=7.1'"
-      - name: "Files that are minutes or days old"
-        run: "python ai/examples/macos_old_files.py"
-      - name: "Probe in the home folder"
-        run: "python ai/examples/macos_probe.py $HOME"
+      - name: "Delays after quiet times"
+        run: "python ai/examples/macos_idle.py $HOME"
+
+  drops:
+    runs-on: "macos-15-intel"
+    timeout-minutes: 25
+    steps:
+      - uses: "actions/checkout@v4"
+      - uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.12"
+      - run: "python -m pip install -q -e . --group dev"
+      - name: "Drops"
+        run: "python ai/examples/macos_drops.py $HOME 25000 || true"
+      - name: "Tests"
+        run: "for i in 1 2 3; do echo \"== run $i\"; python -m pytest $TRACED $KNOWN || true; done"

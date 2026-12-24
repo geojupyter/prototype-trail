@@ -198,8 +198,8 @@ class Translator:
 
         - What left a path is reported before what is at a path now. If a folder was deleted and
           made again, the deletion of its old files is then reported first.
-        - If events of a folder were dropped, what is known in it is compared again. The folder is
-          then reported as modified, since new files in it are not known.
+        - If events of a folder were dropped, what is known in it is compared again. A folder that
+          is watched recursively is then reported as modified, since new files in it are not known.
 
         Args:
             natives:
@@ -240,8 +240,10 @@ class Translator:
             }
         for folder in batch.whole:
             out.extend(generate_sub_created_events(folder))
-        for folder in lost:
-            out.append(DirModifiedEvent(folder, is_synthetic=True))
+        # new files next to a project or an asset do not matter to Trail
+        if is_recursive:
+            for folder in lost:
+                out.append(DirModifiedEvent(folder, is_synthetic=True))
         return out
 
     def expire(self) -> list[FileSystemEvent]:
@@ -324,8 +326,9 @@ class Translator:
         """
         Yield an event for each known path in a folder whose events were dropped.
 
-        If one of them holds something else now, its item is looked for in the folder. The folders
-        in it are searched only for a recursive watch. The parent of a project can be a home folder.
+        If one of them holds something else now, its item is looked for in the folder. For a watch
+        that is not recursive, this covers only what is directly in the folder. The parent of a
+        project can be a home folder, and what is in the project has a watch of its own.
         """
         below = folder.rstrip(os.sep) + os.sep
         with self.states.lock:
@@ -333,7 +336,13 @@ class Translator:
                 path: state
                 for path, state in self.states.items()
                 if path == folder
-                or path.startswith(below)
+                or (
+                    path.startswith(below)
+                    and (
+                        is_recursive
+                        or os.path.dirname(path) == folder
+                    )
+                )
             }
         inodes = set()
         for path, state in known.items():
