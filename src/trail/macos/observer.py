@@ -92,6 +92,8 @@ class MacObserver(FSEventsObserver):
         super().__init__()
         self._emitter_class = _MacEmitter
         self.translator = Translator()
+        # whether the handlers are still to be told of events that the translator has let go
+        self.is_dispatching = False
 
     @property
     def states(self) -> States:
@@ -102,11 +104,18 @@ class MacObserver(FSEventsObserver):
     @property
     def is_holding(self) -> bool:
         # ai: review docstring
-        """Whether a batch is still to be translated, or a path that vanished is held."""
-        # the queue is asked first, since a batch counts there until its paths are held
+        """
+        Whether the handlers are still to be told of something.
+
+        It is a batch that is not translated yet, a path that vanished and is held, or an event that
+        is being dispatched.
+        """
+        # the order matters. A batch counts in the queue until its paths are held, and a path is
+        # held until its event is being dispatched
         is_holding = (
             bool(self.event_queue.unfinished_tasks)
             or bool(self.translator.held)
+            or self.is_dispatching
         )
         return is_holding
 
@@ -136,20 +145,24 @@ class MacObserver(FSEventsObserver):
         try:
             entry = event_queue.get(timeout=timeout)
         except queue.Empty:
-            events = self.translator.expire()
-            self._dispatch(events)
+            entry = None
+        if entry is self.stop_event:
+            event_queue.task_done()
             return
-        if entry is not self.stop_event:
+        self.is_dispatching = True
+        events: list[FileSystemEvent] = []
+        if entry is not None:
             natives, watch = entry
             # an exception would end the only thread that serves the watches
             try:
                 events = self.translator.translate(natives, watch.is_recursive)
             except Exception:
                 logger.exception('a batch of FSEvents could not be translated')
-                events = []
-            events += self.translator.expire()
-            self._dispatch(events)
-        event_queue.task_done()
+        events += self.translator.expire()
+        self._dispatch(events)
+        self.is_dispatching = False
+        if entry is not None:
+            event_queue.task_done()
 
     def _dispatch(self, events: Iterable[FileSystemEvent]) -> None:
         # ai: review docstring

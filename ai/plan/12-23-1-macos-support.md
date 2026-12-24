@@ -26,6 +26,7 @@ Each step is one commit and leaves the test suite passing, except for a test of 
 - [x] Step 8: Run the test suite on Linux with a stand-in for FSEvents
 - [x] Step 9: A script that shows what a real Mac reports
 - [x] Step 10: Run the tests of writes, and the CI, on macOS
+- [x] Step 11: Keep a deletion that is found while a session stops
 - [ ] Open: Run the suite and the probe on a Mac
 - [ ] Open: One file tracked under two spellings
 
@@ -82,7 +83,7 @@ All batches go through one queue to one thread. A rename between two watched fol
 | Function | What it does on macOS | Elsewhere |
 |---|---|---|
 | [`observer_for(session)`](../../src/trail/observer.py#L21) | Returns a new `MacObserver` | Returns watchdog's own observer |
-| [`is_behind(observer)`](../../src/trail/observer.py#L35) | Whether a batch waits to be translated, or a path that vanished is held | Whether watchdog's queue holds events |
+| [`is_behind(observer)`](../../src/trail/observer.py#L35) | Whether `Handler` is still to be told of a change that was read | Whether watchdog's queue holds events |
 | [`delivery_time(observer)`](../../src/trail/observer.py#L49) | 0.25 s, the time a change may take to arrive | 0 |
 | [`pin(observer, paths)`](../../src/trail/observer.py#L60) | Tells the observer which paths Trail tracks | Does nothing |
 
@@ -156,8 +157,8 @@ Many programs save by writing a temporary file and renaming it onto the old one.
 [`MacObserver`](../../src/trail/macos/observer.py#L78) extends watchdog's `FSEventsObserver`. watchdog still opens the streams, runs their threads and holds the watches. Three things differ:
 
 - [`_MacEmitter`](../../src/trail/macos/observer.py#L22) queues each batch as it is. FSEvents always reports everything below a folder. For a watch that is not recursive, the emitter keeps only the folder and what is directly in it.
-- [`schedule`](../../src/trail/macos/observer.py#L113) raises `FileNotFoundError` for a missing folder. Trail then warns that the folder is not watched. It also watches the folder under the name it has on the disk.
-- [`dispatch_events`](../../src/trail/macos/observer.py#L132) waits for the next batch, or until the `Translator` has something to report without one, such as a deletion after the half second.
+- [`schedule`](../../src/trail/macos/observer.py#L122) raises `FileNotFoundError` for a missing folder. Trail then warns that the folder is not watched. It also watches the folder under the name it has on the disk.
+- [`dispatch_events`](../../src/trail/macos/observer.py#L141) waits for the next batch, or until the `Translator` has something to report without one, such as a deletion after the half second.
 
 A batch that cannot be translated is logged as an error and skipped. An exception would otherwise end the only thread that serves all watches.
 
@@ -174,7 +175,9 @@ FSEvents delivers a change some time after it was made. A session that stops at 
         arrival = time.monotonic() + delivery_time(self.observer)
 ```
 
-It then waits until the observer has passed on all that it read, as before. The time is 0 on Linux, so nothing changes there.
+The time is 0 on Linux, so nothing changes there.
+
+The session then waits until the observer has passed on all that it read, as before. On macOS, [`MacObserver.is_holding`](../../src/trail/macos/observer.py#L105) tells whether it has. A change first waits in the queue, then possibly as a held path, and last until `Handler` was told of it. Each stage begins before the one before it ends, so no change is overlooked in between.
 
 ### Long writes
 
@@ -249,7 +252,7 @@ This step is open. It concerns code that both platforms share, so it is better d
 
 If a user tracks `Data.csv` and later `data.csv` on a Mac, Trail has two assets for one file, and its events go to one of them. The cause is that `Path.resolve()` keeps a name as it was typed there.
 
-A function that returns the name on the disk would fix it. [`_path_on_disk`](../../src/trail/macos/observer.py#L164) does this for folders already. The function would take the place of `.expanduser().resolve()` where Trail reads a path that a user typed. There are about 25 such places, most of them in `entry.py`, `asset.py`, `rule.py`, `trail.py` and the console. The module `trail.paths`, which the Windows branch adds, would be a place for it.
+A function that returns the name on the disk would fix it. [`_path_on_disk`](../../src/trail/macos/observer.py#L177) does this for folders already. The function would take the place of `.expanduser().resolve()` where Trail reads a path that a user typed. There are about 25 such places, most of them in `entry.py`, `asset.py`, `rule.py`, `trail.py` and the console. The module `trail.paths`, which the Windows branch adds, would be a place for it.
 
 ## Bringing the branch onto your current work
 

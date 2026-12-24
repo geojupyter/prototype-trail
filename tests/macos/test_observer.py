@@ -40,6 +40,24 @@ class EventCollector(FileSystemEventHandler):
             time.sleep(0.01)
 
 
+class HoldingCollector(EventCollector):
+    """The collector that also keeps whether an observer held something as each event came."""
+
+    def __init__(
+            self,
+            folder: Path,
+            observer: MacObserver,
+    ) -> None:
+        super().__init__(folder)
+        self.observer = observer
+        self.was_holding: list[bool] = []
+
+    def on_any_event(self, event: FileSystemEvent) -> None:
+        """Keep whether the observer holds something, then the event."""
+        self.was_holding.append(self.observer.is_holding)
+        super().on_any_event(event)
+
+
 @pytest.fixture
 def observer() -> Iterator[MacObserver]:
     """A running observer that watches nothing yet. It is stopped after the test."""
@@ -235,6 +253,26 @@ class TestMacObserver:
         emitter.events_callback([os.sep], [None], flags, [0])
         collector.wait_for_label('modified .')
         assert collector.labels == ['modified .']
+
+
+class TestIsHolding:
+    """How long an observer says that a change is still to be reported."""
+
+    def test_it_holds_a_deletion_until_the_handler_was_told(
+            self,
+            observer: MacObserver,
+            data: Path,
+            tmp_path: Path,
+            tmp_path_factory: pytest.TempPathFactory,
+    ) -> None:
+        elsewhere = tmp_path_factory.mktemp('elsewhere') / 'data.csv'
+        collector = HoldingCollector(tmp_path, observer)
+        observer.states.pin([data])
+        observer.schedule(collector, str(tmp_path), recursive=True)
+        data.rename(elsewhere)
+        collector.wait_for_label('deleted data.csv')
+        # a session that stops waits for as long. Its handler hears nothing afterwards
+        assert collector.was_holding == [True]
 
 
 class TestLongWrite:
