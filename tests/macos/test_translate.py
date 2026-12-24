@@ -17,8 +17,8 @@ MODIFIED = Flag.MODIFIED
 REMOVED = Flag.REMOVED
 RENAMED = Flag.RENAMED
 FOLDER = Flag.IS_DIRECTORY
-# a change of permissions, owner or times. Trail has no name for it, since it reports nothing
-METADATA = 0x400
+# a change of the owner or the permissions. Trail has no name for it, since it reports nothing
+OWNER = 0x4000
 
 
 def native_event(
@@ -108,7 +108,7 @@ class TestWrites:
         assert event_labels(events, tmp_path) == ['modified data.csv', 'closed data.csv']
         # FSEvents repeats old flags with later news of the same file
         os.chmod(data, 0o600)
-        batch = [native_event(data, CREATED | MODIFIED | METADATA)]
+        batch = [native_event(data, CREATED | MODIFIED | OWNER)]
         assert translator.translate(batch) == []
 
     def test_a_new_file_is_reported_as_written_and_closed(
@@ -273,6 +273,35 @@ class TestSaves:
         staged.replace(data)
         events: list[FileSystemEvent] = translator.translate([native_event(data, RENAMED)])
         assert event_labels(events, tmp_path) == ['modified data.csv', 'closed data.csv']
+
+    def test_a_tracked_file_that_swaps_its_name_with_a_new_one_is_written(
+            self,
+            translator: Translator,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        old = data.stat().st_ino
+        staged = tmp_path / 'data.tmp'
+        staged.write_text('saved by a program\n', encoding='utf-8')
+        new = staged.stat().st_ino
+        # macOS has a call that swaps two names at once
+        aside = tmp_path / 'aside'
+        data.rename(aside)
+        staged.rename(data)
+        aside.rename(staged)
+        batch = [
+            native_event(path, flags, inode)
+            for path, flags in ((data, RENAMED), (staged, CREATED | MODIFIED | RENAMED))
+            for inode in (old, new)
+        ]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert sorted(event_labels(events, tmp_path)) == [
+            'closed data.csv',
+            'closed data.tmp',
+            'created data.tmp',
+            'modified data.csv',
+            'modified data.tmp',
+        ]
 
     def test_a_tracked_file_moved_aside_for_a_new_one_keeps_its_path(
             self,
@@ -495,6 +524,8 @@ class TestSpellings:
         inode = file.stat().st_ino
         renamed = tmp_path / new
         file.rename(renamed)
+        if new not in os.listdir(tmp_path):
+            pytest.skip('this volume keeps the old spelling')
         batch = [
             native_event(file, RENAMED, inode),
             native_event(renamed, RENAMED, inode),

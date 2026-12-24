@@ -12,11 +12,12 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
-from watchdog.observers.api import ObservedWatch
+from watchdog.observers.api import EventQueue, ObservedWatch
 
 from trail import Trail
 from trail.event import FileAccessEvent, WatchdogEvent
 from trail.macos.observer import MacObserver, _MacEmitter
+from trail.macos.states import fold
 from trail.macos.translate import Flag, Native
 
 from .labels import event_labels
@@ -304,8 +305,8 @@ class TestCatchUp:
             data: Path,
             tmp_path: Path,
     ) -> None:
-        # only the change of the folder may end the wait
-        observer.delivery_time = 60
+        # nothing but the mark ends the wait in time
+        observer.mark_timeout = 60
         folder = tmp_path / '.trail'
         folder.mkdir()
         observer.states.pin([data])
@@ -323,8 +324,8 @@ class TestCatchUp:
         expected.add('deleted data.csv')
         assert expected <= set(collector.labels)
 
-    @pytest.mark.parametrize('name', ['elsewhere', 'missing', None])
-    def test_it_waits_for_as_long_as_a_change_may_take_if_it_cannot_tell(
+    @pytest.mark.parametrize('name', ['elsewhere', 'watched/missing', None])
+    def test_it_waits_for_as_long_as_a_change_may_take_if_there_is_no_mark(
             self,
             observer: MacObserver,
             collector: EventCollector,
@@ -343,28 +344,18 @@ class TestCatchUp:
         asyncio.run(observer.catch_up(folder))
         assert time.monotonic() - start >= 0.2
 
-    def test_the_creation_of_the_folder_does_not_end_the_wait(
-            self,
-            observer: MacObserver,
-            collector: EventCollector,
-            tmp_path: Path,
-    ) -> None:
-        observer.delivery_time = 0.5
-        observer.schedule(collector, str(tmp_path), recursive=True)
-        folder = tmp_path / '.trail'
-
-        async def run() -> float:
-            """Make the folder while the observer waits, and return how long it waited."""
-            start = time.monotonic()
-            wait = asyncio.create_task(observer.catch_up(folder))
-            await asyncio.sleep(0.05)
-            # a folder that a new project makes can be reported as late
-            folder.mkdir()
-            await wait
-            out = time.monotonic() - start
-            return out
-
-        assert asyncio.run(run()) >= 0.5
+    def test_only_new_times_of_the_folder_are_the_mark(self, tmp_path: Path) -> None:
+        watch = ObservedWatch(str(tmp_path), recursive=False)
+        emitter = _MacEmitter(EventQueue(), watch)
+        folder = tmp_path / 'project' / '.trail'
+        emitter.mark = fold(str(folder))
+        # the creation of the folder can still be on its way when the mark is set
+        created = Flag.CREATED | Flag.IS_DIRECTORY
+        emitter.events_callback([str(folder)], [1], [created], [1])
+        assert not emitter.has_read_mark
+        # what is this deep in a watch that is not recursive is left out otherwise
+        emitter.events_callback([str(folder)], [1], [created | Flag.TIMES], [2])
+        assert emitter.has_read_mark
 
 
 class TestIsHolding:

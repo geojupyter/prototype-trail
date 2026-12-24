@@ -32,8 +32,8 @@ class Flag(IntFlag):
     """
     What FSEvents says happened to a path, with Apple's values.
 
-    FSEvents repeats the flags it gave for the same item before. A file created a minute ago and
-    written now is reported as created and modified.
+    FSEvents repeats the flags it gave for the same item shortly before. On GitHub's Macs, a file
+    that was created 15 s ago and is written now is reported as created and modified.
     """
 
     # events were dropped. Anything in the folder may have changed

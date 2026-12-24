@@ -7,7 +7,6 @@ import os
 import queue
 import time
 from collections.abc import Iterable
-from contextlib import suppress
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -73,7 +72,7 @@ class _MacEmitter(FSEventsEmitter):
             is_dropped = bool(flag & Flag.MUST_SCAN)
             if (
                 is_dropped
-                and root.startswith(fold(path).rstrip(os.sep) + os.sep)
+                and _is_within(root, fold(path))
             ):
                 path = self.root
             if (
@@ -103,9 +102,11 @@ class MacObserver(FSEventsObserver):
     can report the same item, or one path each of a rename. The translator sees both.
     """
 
-    # the most seconds a change may take to arrive. On GitHub's Macs, it is about 0.01 s in steady
-    # use, and up to 0.5 s after 20 s without a change
+    # seconds a change may take to arrive. On GitHub's Macs, it is about 0.01 s in steady use, and
+    # up to 0.8 s after 15 s or more without a change
     delivery_time = 1.0
+    # the most seconds to wait for a change that is known to come. See `catch_up`
+    mark_timeout = 5.0
 
     def __init__(self) -> None:
         super().__init__()
@@ -163,32 +164,42 @@ class MacObserver(FSEventsObserver):
         Wait until every change made before the call has been read.
 
         FSEvents gives the changes in the order in which they were made. So the times of a folder
-        are set, and each watch is waited for until it has read that change. No watch is waited for
-        longer than `delivery_time`. One that does not cover the folder never reads it.
+        are set as a mark. Each watch that covers the folder is waited for until it has read the
+        mark. A watch elsewhere never reads it, so it is then given `delivery_time`.
 
         Args:
             folder:
                 A folder of Trail's own, or None if there is none. Its times mean nothing.
         """
-        deadline = time.monotonic() + self.delivery_time
         emitters = [
             emitter
             for emitter in self.emitters
             if isinstance(emitter, _MacEmitter)
         ]
+        marked: list[_MacEmitter] = []
         if folder is not None:
             mark = fold(os.path.realpath(folder))
-            for emitter in emitters:
-                emitter.has_read_mark = False
+            marked = [
+                emitter
+                for emitter in emitters
+                if _is_within(mark, fold(emitter.root))
+            ]
+            for emitter in marked:
                 emitter.mark = mark
-            # if they cannot be set, the deadline ends the wait
-            with suppress(OSError):
+                emitter.has_read_mark = False
+            try:
                 os.utime(folder)
+            except OSError:
+                # there is no mark to read then
+                marked = []
+        deadline = time.monotonic() + self.mark_timeout
         while (
             time.monotonic() < deadline
-            and not all(emitter.has_read_mark for emitter in emitters)
+            and not all(emitter.has_read_mark for emitter in marked)
         ):
             await asyncio.sleep(0.01)
+        if len(marked) < len(emitters):
+            await asyncio.sleep(self.delivery_time)
 
     def dispatch_events(self, event_queue: EventQueue) -> None:
         # ai: review docstring
@@ -230,6 +241,19 @@ class MacObserver(FSEventsObserver):
         for event in events:
             for handler in handlers:
                 handler.dispatch(event)
+
+
+def _is_within(
+        path: str,
+        folder: str,
+) -> bool:
+    # ai: review docstring
+    """Whether a path is a folder or below it. Both are folded."""
+    is_within = (
+        path == folder
+        or path.startswith(folder.rstrip(os.sep) + os.sep)
+    )
+    return is_within
 
 
 def _path_on_disk(path: str | Path) -> str:

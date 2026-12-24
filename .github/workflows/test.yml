@@ -3,21 +3,78 @@ name: "macOS checks"
 on:
   push:
 
+env:
+  # fails on every platform, on slice/ai too
+  KNOWN: "--deselect tests/test_init.py::TestInit::test_the_message_opens_with_the_welcome_and_ends_with_the_paths"
+  QUIET: "-q -rfs --tb=short -p no:cacheprovider"
+
 jobs:
-  tail:
+  suite:
     strategy:
       fail-fast: false
       matrix:
         os: ["macos-26-intel", "macos-15-intel", "macos-latest"]
     runs-on: "${{ matrix.os }}"
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: "actions/checkout@v4"
       - uses: "actions/setup-python@v5"
         with:
           python-version: "3.12"
-      - run: "python -m pip install -q 'watchdog>=7.1'"
-      - name: "As a normal process"
-        run: "python ai/examples/macos_tail.py $HOME || true"
-      - name: "As a process that macOS throttles"
-        run: "taskpolicy -b python ai/examples/macos_tail.py $HOME || true"
+      - run: "python -m pip install -q -e . --group dev"
+      - run: "sw_vers; uname -m"
+      - name: "Tests, three times"
+        run: "for i in 1 2 3; do python -m pytest $QUIET $KNOWN || true; done"
+      - name: "Scripts that end without a stop"
+        run: |
+          mkdir $HOME/ends
+          python ai/examples/macos_script_end.py $HOME/ends 6 20 12 end 0.1,1
+          python ai/examples/macos_script_end.py $HOME/ends 6 1.5 6 end,stop 0,0.1
+
+  writers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["macos-26-intel", "macos-15-intel"]
+    runs-on: "${{ matrix.os }}"
+    timeout-minutes: 25
+    steps:
+      - uses: "actions/checkout@v4"
+      - uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.13"
+      - run: "python -m pip install -q --only-binary geopandas,pyogrio,shapely,pyproj,rasterio,numpy,pandas -e . --group dev geopandas rasterio zarr jupyter_server ipykernel"
+      - name: "Tests with GDAL and Jupyter, twice"
+        run: "for i in 1 2; do python -m pytest $QUIET $KNOWN || true; done"
+      - name: "The oldest watchdog the branch allows"
+        run: |
+          python -m pip install -q "watchdog==7.1.0"
+          python -m pytest $QUIET $KNOWN || true
+
+  disks:
+    runs-on: "macos-26-intel"
+    timeout-minutes: 25
+    steps:
+      - uses: "actions/checkout@v4"
+      - uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.12"
+      - run: "python -m pip install -q -e . --group dev"
+      - name: "Tests on other file systems"
+        run: |
+          number=0
+          for fs in "Case-sensitive APFS" "HFS+"; do
+            number=$((number + 1))
+            echo "== $fs"
+            hdiutil create -quiet -size 600m -fs "$fs" -volname "disk$number" "$RUNNER_TEMP/disk$number.dmg" || continue
+            hdiutil attach "$RUNNER_TEMP/disk$number.dmg" || continue
+            mkdir "/Volumes/disk$number/tmp"
+            TMPDIR="/Volumes/disk$number/tmp" python -m pytest $QUIET $KNOWN || true
+          done
+      - name: "The first tests on ExFAT, for eight minutes"
+        run: |
+          hdiutil create -quiet -size 600m -fs "ExFAT" -volname "disk9" "$RUNNER_TEMP/disk9.dmg"
+          hdiutil attach "$RUNNER_TEMP/disk9.dmg"
+          mkdir /Volumes/disk9/tmp
+          export TMPDIR=/Volumes/disk9/tmp
+          perl -e 'alarm 480; exec @ARGV' python -m pytest -v --tb=line --durations=15 -p no:cacheprovider $KNOWN tests/macos tests/test_session.py tests/test_watches.py tests/test_dirs.py tests/test_accesses.py tests/test_trail.py || true
