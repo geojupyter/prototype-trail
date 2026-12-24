@@ -788,8 +788,15 @@ class Handler(FileSystemEventHandler):
                 return True
             if not self.is_child(roots[source_root], source):
                 return False
-            # an access closes after it goes quiet, so a dirasset has no use for closes
-            if event.event_type in OPS:
+            # an access closes after it goes quiet, so a dirasset has no use for closes. An open
+            # that no program made is not counted either
+            if (
+                event.event_type in OPS
+                and not (
+                    event.event_type == 'opened'
+                    and event.is_synthetic
+                )
+            ):
                 accesses.count(roots[source_root][0], event.event_type, at, seen)
             return True
         if event.is_directory:

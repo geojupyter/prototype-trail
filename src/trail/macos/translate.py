@@ -18,6 +18,7 @@ from watchdog.events import (
     FileDeletedEvent,
     FileModifiedEvent,
     FileMovedEvent,
+    FileOpenedEvent,
     FileSystemEvent,
     generate_sub_created_events,
 )
@@ -136,6 +137,20 @@ class _Batch:
         return out
 
 
+class _Growing(NamedTuple):
+    # ai: review docstring
+    """
+    A new file whose writer has not closed it yet, as it was at the last look.
+
+    `changed` is the monotonic time at which it was last seen to change. `due` is the time of the
+    next look.
+    """
+
+    state: State
+    changed: float
+    due: float
+
+
 class Translator:
     # ai: review docstring
     """
@@ -149,17 +164,25 @@ class Translator:
     - An item moved if it is at a new path and its old path is gone.
     - A path that is gone, and was not deleted, is held for `hold` seconds. If the item does not
       show up elsewhere in that time, it is reported as deleted.
+    - A new file that is still being written is looked at every `interval` seconds. FSEvents says
+      nothing of it until it is closed.
     - The flags decide what is reported for a path with no state.
     """
 
     # seconds an item that vanished has to show up elsewhere. watchdog gives a rename on Linux the
     # same time
     hold = 0.5
+    # seconds between two looks at a new file that is still being written
+    interval = 2.0
+    # seconds without a change after which such a file is looked at no longer. A session of the file
+    # ends after the same time
+    quiet = 10.0
 
     def __init__(self) -> None:
         self.states = States()
         # the monotonic time at which each path that vanished counts as deleted
         self.held: dict[str, float] = {}
+        self.growing: dict[str, _Growing] = {}
 
     def translate(self, natives: Iterable[Native]) -> list[FileSystemEvent]:
         # ai: review docstring
@@ -189,15 +212,27 @@ class Translator:
 
     def expire(self) -> list[FileSystemEvent]:
         # ai: review docstring
-        """Return a deletion for each path that has been held for `hold` seconds."""
+        """
+        Return the events that are due without FSEvents saying anything.
+
+        - A path that has been held for `hold` seconds is reported as deleted.
+        - A new file that changed since the last look is reported as modified.
+        """
         now = time.monotonic()
         due = sorted(
             path
             for path, deadline in self.held.items()
             if deadline <= now
         )
+        growing = [
+            path
+            for path, file in self.growing.items()
+            if file.due <= now
+        ]
         out: list[FileSystemEvent] = []
         with self.states.lock:
+            for path in growing:
+                out.extend(self._grow(path, now))
             for path in due:
                 del self.held[path]
                 # a folder sorts before what was in it, which is forgotten with it
@@ -213,9 +248,13 @@ class Translator:
     def remaining(self) -> float | None:
         # ai: review docstring
         """Return the seconds until `expire` has something to do, or None if it has nothing."""
-        if not self.held:
+        deadlines = [
+            *self.held.values(),
+            *(file.due for file in self.growing.values()),
+        ]
+        if not deadlines:
             return None
-        out = max(0.0, min(self.held.values()) - time.monotonic())
+        out = max(0.0, min(deadlines) - time.monotonic())
         return out
 
     def _leave(
@@ -361,8 +400,35 @@ class Translator:
         # ai: review docstring
         """Report a file as written and closed, and keep its state."""
         self.states[path] = state
+        self.growing.pop(path, None)
         yield FileModifiedEvent(path)
         yield FileClosedEvent(path)
+
+    def _grow(
+            self,
+            path: str,
+            now: float,
+    ) -> Iterator[FileSystemEvent]:
+        # ai: review docstring
+        """
+        Report a new file as modified if it changed since the last look, and plan the next one.
+
+        A long write then stays one session of the file, as on Linux. The file is left alone once it
+        is gone or was quiet for `quiet` seconds.
+        """
+        file = self.growing.pop(path)
+        state = look(path)
+        if (
+            state is None
+            or path not in self.states
+            or not state.is_same_item(file.state)
+        ):
+            return
+        if not state.is_same_write(file.state):
+            self.growing[path] = _Growing(state=state, changed=now, due=now + self.interval)
+            yield FileModifiedEvent(path, is_synthetic=True)
+        elif now - file.changed < self.quiet:
+            self.growing[path] = file._replace(due=now + self.interval)
 
     def _vacate(
             self,
@@ -496,7 +562,8 @@ class Translator:
         Report an item that came from no known path, going by its flags.
 
         - An item that is neither new nor renamed was there before. A write to it is reported.
-        - The write of a new file is reported once it is closed.
+        - A new file whose write is not closed yet is reported as opened. FSEvents does not report
+          opens, so the event is synthetic.
         - A folder that was renamed or copied to the path is reported with all that is in it.
         """
         flags = batch.about(path, state)
@@ -521,6 +588,9 @@ class Translator:
             and not state.is_link
         ):
             self.states[path] = state._replace(mtime=None)
+            now = time.monotonic()
+            self.growing[path] = _Growing(state=state, changed=now, due=now + self.interval)
+            yield FileOpenedEvent(path, is_synthetic=True)
 
 
 def _depth(path: str) -> int:

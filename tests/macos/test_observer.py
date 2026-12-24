@@ -14,7 +14,7 @@ from pathlib import Path
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 
 from trail import Trail
-from trail.event import WatchdogEvent
+from trail.event import FileAccessEvent, WatchdogEvent
 from trail.macos.observer import MacObserver
 
 from .labels import event_labels
@@ -185,6 +185,41 @@ class TestMacObserver:
             for label in collector.labels
             if 'inner.csv' in label
         ]
+
+
+class TestLongWrite:
+    """What a session logs of a new file that is open for longer than a session waits."""
+
+    def test_it_is_one_record(self, tmp_path: Path) -> None:
+        (tmp_path / '.ontrail').write_text('./\n*.tif\n', encoding='utf-8')
+        path = tmp_path / 'scene.tif'
+
+        async def run() -> list[FileAccessEvent]:
+            """Write `scene.tif` in ten blocks over a second, and return its records."""
+            trail = Trail(tmp_path)
+            session = trail.watchdog.session
+            session.fold_settle = 0.2
+            session.fold_quiet = 0.5
+            async with session:
+                assert isinstance(session.observer, MacObserver)
+                session.observer.translator.interval = 0.1
+                with path.open('w', encoding='utf-8') as file:
+                    for block in range(10):
+                        file.write(f'block {block}\n')
+                        file.flush()
+                        await asyncio.sleep(0.1)
+                await asyncio.sleep(1)
+            out = [
+                event
+                for event in trail.events
+                if isinstance(event, FileAccessEvent)
+            ]
+            return out
+
+        records: list[FileAccessEvent] = asyncio.run(run())
+        assert len(records) == 1
+        assert records[0].event_type == 'created'
+        assert records[0].st_size == path.stat().st_size
 
 
 class TestStop:

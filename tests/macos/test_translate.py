@@ -54,6 +54,11 @@ def let_time_pass(
     """Move everything a translator waits for this many seconds closer."""
     for path in translator.held:
         translator.held[path] -= seconds
+    for path, file in translator.growing.items():
+        translator.growing[path] = file._replace(
+            changed=file.changed - seconds,
+            due=file.due - seconds,
+        )
 
 
 @pytest.fixture
@@ -104,7 +109,7 @@ class TestWrites:
             'closed new.csv',
         ]
 
-    def test_a_new_file_is_written_once_it_is_closed(
+    def test_a_new_file_that_is_still_written_is_open(
             self,
             translator: Translator,
             tmp_path: Path,
@@ -114,10 +119,52 @@ class TestWrites:
             file.write('first\n')
             file.flush()
             events: list[FileSystemEvent] = translator.translate([native_event(new, CREATED)])
-            assert event_labels(events, tmp_path) == ['created new.csv']
+            assert event_labels(events, tmp_path) == ['created new.csv', 'opened new.csv']
+            # no program was seen to open it
+            assert events[1].is_synthetic
         # the size and the mtime are the ones seen while it was open
         events = translator.translate([native_event(new, CREATED | MODIFIED)])
         assert event_labels(events, tmp_path) == ['modified new.csv', 'closed new.csv']
+
+    def test_a_new_file_that_grows_is_reported_until_it_is_closed(
+            self,
+            translator: Translator,
+            tmp_path: Path,
+    ) -> None:
+        new = tmp_path / 'new.tif'
+        with new.open('w', encoding='utf-8') as file:
+            file.write('first block\n')
+            file.flush()
+            translator.translate([native_event(new, CREATED)])
+            file.write('second block\n')
+            file.flush()
+            # FSEvents says nothing of the second write yet
+            assert translator.expire() == []
+            let_time_pass(translator, translator.interval)
+            events: list[FileSystemEvent] = translator.expire()
+            assert event_labels(events, tmp_path) == ['modified new.tif']
+            assert events[0].is_synthetic
+            let_time_pass(translator, translator.interval)
+            assert translator.expire() == []
+            assert translator.remaining()
+        events = translator.translate([native_event(new, CREATED | MODIFIED)])
+        assert event_labels(events, tmp_path) == ['modified new.tif', 'closed new.tif']
+        assert translator.remaining() is None
+
+    def test_a_new_file_that_stays_quiet_is_looked_at_no_longer(
+            self,
+            translator: Translator,
+            tmp_path: Path,
+    ) -> None:
+        new = tmp_path / 'empty.csv'
+        new.touch()
+        translator.translate([native_event(new, CREATED)])
+        let_time_pass(translator, translator.interval)
+        assert translator.expire() == []
+        assert translator.remaining()
+        let_time_pass(translator, translator.quiet)
+        assert translator.expire() == []
+        assert translator.remaining() is None
 
     def test_a_write_to_an_unknown_old_file_is_not_a_creation(
             self,
@@ -137,6 +184,7 @@ class TestWrites:
     ) -> None:
         link = tmp_path / 'link.csv'
         link.symlink_to(data)
+        # nothing will be written to it, so it is not reported as open
         events: list[FileSystemEvent] = translator.translate([native_event(link, CREATED)])
         assert event_labels(events, tmp_path) == ['created link.csv']
 

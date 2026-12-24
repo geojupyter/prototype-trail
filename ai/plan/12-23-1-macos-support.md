@@ -20,7 +20,7 @@ Each step is one commit and leaves the test suite passing, except for a test of 
 - [x] Step 2: Compare each path with what it held before (`trail.macos.states`, `trail.macos.translate`)
 - [x] Step 3: Watch directories on macOS with Trail's own observer (`trail.observer`, `trail.macos.observer`)
 - [x] Step 4: Wait for the last changes when a session stops
-- [ ] Step 5: Keep a long write of a new file in one record
+- [x] Step 5: Keep a long write of a new file in one record
 - [ ] Step 6: Recover when macOS dropped events
 - [ ] Step 7: Follow files under names macOS does not tell apart
 - [ ] Step 8: Run the test suite on Linux with a stand-in for FSEvents

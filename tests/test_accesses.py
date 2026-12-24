@@ -17,6 +17,7 @@ import pytest
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
+from watchdog.events import FileCreatedEvent, FileOpenedEvent
 
 from trail import Trail, fmt
 from trail.asset import DirAsset
@@ -249,6 +250,18 @@ class TestAccesses:
             assert not session.queue
             session.consume()
             assert not self.directory_accesses(trail)
+
+    def test_an_open_that_no_program_made_is_not_counted(self) -> None:
+        with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
+            chunk = str(asset.path / 'arr' / 'c' / '0' / '2')
+            # on macOS, Trail reports a new file as opened if it is still being written
+            session.handler.on_any_event(FileCreatedEvent(chunk))
+            session.handler.on_any_event(FileOpenedEvent(chunk, is_synthetic=True))
+            session.accesses.close()
+            session.consume()
+            [access] = self.directory_accesses(trail)
+            assert access.count['created'] == 1
+            assert access.count['opened'] == 0
 
     def test_clearing_the_events_drops_an_open_access(self) -> None:
         with self.tracked_dirasset_with_manual_session() as (trail, asset, session):
