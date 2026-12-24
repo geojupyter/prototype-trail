@@ -14,7 +14,11 @@ from trail.event import (
     WatchdogEvent,
 )
 
-pytestmark = pytest.mark.skipif(sys.platform != 'linux', reason='only inotify reports closes')
+# on Linux and macOS, Trail knows when a written file is closed
+pytestmark = pytest.mark.skipif(
+    sys.platform not in ('linux', 'darwin'),
+    reason='Trail knows no closes on this platform',
+)
 
 
 async def wait_until_log_holds(
@@ -91,6 +95,19 @@ def test_a_geotiff_rewritten_by_rasterio(tmp_path: Path) -> None:
 
     trail = make_trail_project(tmp_path, '*.tif\n')
     path = trail.dir.parent / 'scene.tif'
+    # GDAL reads the old file, deletes it and writes a new one
+    expected = [
+        'discovered',
+        'FileAccessEvent created',
+        'FileAccessEvent opened',
+        'WatchdogEvent deleted',
+        'FileAccessEvent created',
+    ]
+    sessions = 3
+    if sys.platform != 'linux':
+        # only inotify reports reads
+        expected.remove('FileAccessEvent opened')
+        sessions = 2
 
     def write_geotiff(bands: int, crs: str) -> None:
         """Write a 64x64 GeoTIFF of zeros with `bands` bands in `crs` to `path`."""
@@ -114,17 +131,10 @@ def test_a_geotiff_rewritten_by_rasterio(tmp_path: Path) -> None:
             await wait_until_log_holds(trail, 1, FileAccessEvent)
             await asyncio.sleep(0.5)
             write_geotiff(4, 'EPSG:32634')
-            await wait_until_log_holds(trail, 3, FileAccessEvent)
+            await wait_until_log_holds(trail, sessions, FileAccessEvent)
 
     asyncio.run(run())
-    # GDAL reads the old file, deletes it and writes a new one
-    assert summarize_records_about_file(trail, 'scene.tif') == [
-        'discovered',
-        'FileAccessEvent created',
-        'FileAccessEvent opened',
-        'WatchdogEvent deleted',
-        'FileAccessEvent created',
-    ]
+    assert summarize_records_about_file(trail, 'scene.tif') == expected
 
 
 def test_a_shapefile_written_by_gdal(tmp_path: Path) -> None:

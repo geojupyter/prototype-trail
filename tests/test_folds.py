@@ -31,7 +31,7 @@ from trail.event import (
 )
 from trail.watchdog import Arrival, WatchdogSession
 
-needs_closes = pytest.mark.skipif(sys.platform != 'linux', reason='only inotify reports closes')
+needs_opens = pytest.mark.skipif(sys.platform != 'linux', reason='only inotify reports opens')
 # an arbitrary moment in the past, so every session's deadline has passed when consume() ends
 T0 = datetime(2026, 11, 4, 22, 30, 27, tzinfo=UTC).timestamp()
 
@@ -390,7 +390,7 @@ class TestFolds:
             assert 'st_size' in rows
 
 
-@needs_closes
+@needs_opens
 def test_a_real_write_is_folded() -> None:
     async def run() -> None:
         with TemporaryDirectory() as temporary:

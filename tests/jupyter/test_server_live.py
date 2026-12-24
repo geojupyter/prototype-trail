@@ -282,7 +282,10 @@ def test_a_real_kernel_is_followed_from_attach_to_detach(
 
 
 
-@pytest.mark.skipif(sys.platform != 'linux', reason='only inotify reports closes')
+@pytest.mark.skipif(
+    sys.platform not in ('linux', 'darwin'),
+    reason='Trail knows no closes on this platform',
+)
 def test_saves_through_the_server_are_one_record_with_their_writes(
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
