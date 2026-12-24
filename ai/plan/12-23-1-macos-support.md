@@ -30,6 +30,7 @@ Each step is one commit and leaves the test suite passing, except for a test of 
 - [x] Step 12: Look only as far as a watch goes after macOS dropped events
 - [x] Step 13: Let the stand-in name a replaced file, as a Mac does
 - [x] Step 14: Wait for the last change itself when a session stops, not for a fixed time
+- [x] Step 15: Test more of what GitHub's Macs showed
 - [ ] Open: Run the suite and the probe on a Mac
 - [ ] Open: One file tracked under two spellings
 

@@ -54,7 +54,7 @@ async def catch_up(
     """
     Wait until an observer has read every change made before the call.
 
-    Only the one for macOS does so. FSEvents can deliver a change half a second late. The observer
+    Only the one for macOS does so. FSEvents can deliver a change almost a second late. The observer
     sets the times of `folder`, which is Trail's own, and waits until it has read that. Any other
     observer reads a change within milliseconds and is not waited for.
     """

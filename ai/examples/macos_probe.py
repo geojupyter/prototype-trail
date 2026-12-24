@@ -11,6 +11,7 @@ this answers.
 """
 from __future__ import annotations
 
+import ctypes
 import fcntl
 import mmap
 import os
@@ -57,6 +58,8 @@ FLAGS = {
 }
 MODIFIED = 0x1000
 DROPPED = 0x1 | 0x2 | 0x4
+# tells `renamex_np` to swap the two names
+RENAME_SWAP = 0x2
 
 
 class Event(NamedTuple):
@@ -169,6 +172,18 @@ def show_writes(folder: Path) -> None:
 
         probe.show('It is written through a memory map', write_through_a_map)
         probe.show('Its permissions change', lambda: file.chmod(0o600))
+        probe.show('It is written again', lambda: file.write_text('three\n', encoding='utf-8'))
+
+
+def swap_names(
+        one: Path,
+        other: Path,
+) -> None:
+    """Let two files swap their names in one step."""
+    library = ctypes.CDLL(None, use_errno=True)
+    if library.renamex_np(os.fsencode(one), os.fsencode(other), RENAME_SWAP):
+        number = ctypes.get_errno()
+        print(f'  the names could not be swapped: {os.strerror(number)}')
 
 
 def show_renames(folder: Path) -> None:
@@ -189,6 +204,10 @@ def show_renames(folder: Path) -> None:
         target = folder / 'new.csv'
         print(f'\n  staged.csv is {staged.stat().st_ino}, new.csv is {target.stat().st_ino}')
         probe.show('staged.csv is renamed onto new.csv', lambda: staged.replace(target))
+        staged.write_text('staged again\n', encoding='utf-8')
+        time.sleep(1)
+        print(f'\n  staged.csv is {staged.stat().st_ino}, new.csv is {target.stat().st_ino}')
+        probe.show('staged.csv and new.csv swap their names', lambda: swap_names(staged, target))
         probe.show('A folder with a file in it is renamed', lambda: raw.rename(folder / 'clean'))
         probe.show('It is deleted', lambda: shutil.rmtree(folder / 'clean'))
 
@@ -237,6 +256,8 @@ def show_unicode_names(folder: Path) -> None:
                 'It is written as the decomposed name',
                 lambda: decomposed.write_text('longer\n', encoding='utf-8'),
             )
+            probe.show('It is renamed to the decomposed name', lambda: composed.rename(decomposed))
+            print('  the folder lists:', [ascii(name) for name in os.listdir(folder)])
 
 
 def show_links(folder: Path) -> None:
@@ -361,6 +382,17 @@ def show_burst(folder: Path) -> None:
     print(f'  events that say others were dropped: {dropped[:5]} ({len(dropped)} in all)')
 
 
+def show_old_file(folder: Path) -> None:
+    """Show whether a write is still told with what happened to the file long before."""
+    file = folder / 'data.csv'
+    age = time.time() - file.stat().st_mtime
+    with Probe(folder) as probe:
+        probe.show(
+            f'A file that was made {age:.0f} s ago is written',
+            lambda: file.write_text('longer\n', encoding='utf-8'),
+        )
+
+
 def main() -> None:
     """Run every probe in a folder of its own."""
     # keeps the output of `df` and `cp` in its place if this is written to a file
@@ -382,12 +414,16 @@ def main() -> None:
         show_order,
         show_burst,
     )
+    old = root / 'old'
+    old.mkdir()
+    (old / 'data.csv').write_text('old\n', encoding='utf-8')
     try:
         for probe in probes:
             folder = root / probe.__name__
             folder.mkdir()
             time.sleep(1)
             probe(folder)
+        show_old_file(old)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

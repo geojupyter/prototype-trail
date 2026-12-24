@@ -103,7 +103,7 @@ class MacObserver(FSEventsObserver):
     """
 
     # seconds a change may take to arrive. On GitHub's Macs, it is about 0.01 s in steady use, and
-    # up to 0.7 s after 20 s without a change
+    # up to 0.8 s after 15 s or more without a change
     delivery_time = 1.0
     # the most seconds to wait for a change that is known to come. See `catch_up`
     mark_timeout = 5.0
