@@ -37,7 +37,7 @@ from trail import fmt
 from trail.asset import Asset, DirAsset
 from trail.event import OPS, DirectoryAccessEvent, FileAccessEvent, WatchdogEvent
 from trail.node import Node
-from trail.observer import delivery_time, is_behind, observer_for, pin
+from trail.observer import catch_up, is_behind, observer_for, pin
 from trail.offtrail import decide as offtrail_decision
 from trail.session import Session
 
@@ -1134,13 +1134,15 @@ class WatchdogSession(Session):
             return
         self.is_closing = True
         # a change made just before the call may still be on its way
-        arrival = time.monotonic() + delivery_time(self.observer)
+        await catch_up(self.observer, self._trail.dir)
         # bounded, since a steady stream of events would otherwise hold it open
-        deadline = arrival + self.settle + 1
+        deadline = time.monotonic() + self.settle + 1
         while True:
             now = time.monotonic()
-            quiet = max(self.last + self.settle, arrival)
-            remaining = min(quiet, deadline) - now
+            remaining = min(
+                self.last + self.settle - now,
+                deadline - now,
+            )
             if remaining <= 0:
                 break
             await asyncio.sleep(remaining)

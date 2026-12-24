@@ -40,6 +40,8 @@ class Flag(IntFlag):
     MUST_SCAN = 0x1
     CREATED = 0x100
     REMOVED = 0x200
+    # the times of the item were set
+    TIMES = 0x400
     # the item was renamed to the path or away from it
     RENAMED = 0x800
     # a program that wrote to the file closed it

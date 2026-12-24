@@ -29,6 +29,7 @@ Each step is one commit and leaves the test suite passing, except for a test of 
 - [x] Step 11: Keep a deletion that is found while a session stops
 - [x] Step 12: Look only as far as a watch goes after macOS dropped events
 - [x] Step 13: Let the stand-in name a replaced file, as a Mac does
+- [x] Step 14: Wait for the last change itself when a session stops, not for a fixed time
 - [ ] Open: Run the suite and the probe on a Mac
 - [ ] Open: One file tracked under two spellings
 
@@ -86,8 +87,8 @@ All batches go through one queue to one thread. A rename between two watched fol
 |---|---|---|
 | [`observer_for(session)`](../../src/trail/observer.py#L21) | Returns a new `MacObserver` | Returns watchdog's own observer |
 | [`is_behind(observer)`](../../src/trail/observer.py#L35) | Whether `Handler` is still to be told of a change that was read | Whether watchdog's queue holds events |
-| [`delivery_time(observer)`](../../src/trail/observer.py#L49) | 0.25 s, the time a change may take to arrive | 0 |
-| [`pin(observer, paths)`](../../src/trail/observer.py#L60) | Tells the observer which paths Trail tracks | Does nothing |
+| [`catch_up(observer, folder)`](../../src/trail/observer.py#L49) | Waits until every change made before the call was read | Returns at once |
+| [`pin(observer, paths)`](../../src/trail/observer.py#L66) | Tells the observer which paths Trail tracks | Does nothing |
 
 The Windows branch adds a module with the same name for the same purpose. [Overlap with the Windows branch](#overlap-with-the-windows-branch) shows how the two fit together.
 
@@ -112,7 +113,7 @@ A path that is already pinned is not looked at again when the paths are pinned a
 
 ## From events to changes
 
-[`Translator.translate`](../../src/trail/macos/translate.py#L190) takes the events of one batch and returns watchdog's events. It works in this order:
+[`Translator.translate`](../../src/trail/macos/translate.py#L192) takes the events of one batch and returns watchdog's events. It works in this order:
 
 1. Items that left a path are reported first. If a program deletes a folder and makes it again, the old files are then deleted before the new ones appear.
 2. What is at each path now is compared with its state. Outer folders come before inner ones, and files come last. A folder that moved is then known before the files that moved with it.
@@ -120,7 +121,7 @@ A path that is already pinned is not looked at again when the paths are pinned a
 
 ### A path that holds something
 
-The method [`_compare`](../../src/trail/macos/translate.py#L446) decides what is reported for a path that holds a file or folder now. The questions run down the left, and the results are on the right.
+The method [`_compare`](../../src/trail/macos/translate.py#L457) decides what is reported for a path that holds a file or folder now. The questions run down the left, and the results are on the right.
 
 ```mermaid
 flowchart TD
@@ -148,7 +149,7 @@ If the event has the flag `Removed`, the item is reported as deleted at once. If
 
 FSEvents reports the rename of a folder for the folder only. If one of its files is written right after, the event of the file can come first. It names a path in a folder that Trail does not know yet.
 
-[`_outermost`](../../src/trail/macos/translate.py#L628) handles both. When an item turns up at a new path, it goes up both paths for as long as the folders above are the same item too. The move of the outermost folder is what gets reported, such as `moved cube.zarr renamed.zarr`. All states below it get their new paths.
+[`_outermost`](../../src/trail/macos/translate.py#L639) handles both. When an item turns up at a new path, it goes up both paths for as long as the folders above are the same item too. The move of the outermost folder is what gets reported, such as `moved cube.zarr renamed.zarr`. All states below it get their new paths.
 
 ### A file that a program replaces
 
@@ -156,11 +157,11 @@ Many programs save by writing a temporary file and renaming it onto the old one.
 
 ## The observer
 
-[`MacObserver`](../../src/trail/macos/observer.py#L78) extends watchdog's `FSEventsObserver`. watchdog still opens the streams, runs their threads and holds the watches. Three things differ:
+[`MacObserver`](../../src/trail/macos/observer.py#L96) extends watchdog's `FSEventsObserver`. watchdog still opens the streams, runs their threads and holds the watches. Three things differ:
 
-- [`_MacEmitter`](../../src/trail/macos/observer.py#L22) queues each batch as it is. FSEvents always reports everything below a folder. For a watch that is not recursive, the emitter keeps only the folder and what is directly in it.
-- [`schedule`](../../src/trail/macos/observer.py#L122) raises `FileNotFoundError` for a missing folder. Trail then warns that the folder is not watched. It also watches the folder under the name it has on the disk.
-- [`dispatch_events`](../../src/trail/macos/observer.py#L141) waits for the next batch, or until the `Translator` has something to report without one, such as a deletion after the half second. It gives up a path that vanished only if no further batch is waiting, since the next one may tell where the item went.
+- [`_MacEmitter`](../../src/trail/macos/observer.py#L24) queues each batch as it is. FSEvents always reports everything below a folder. For a watch that is not recursive, the emitter keeps only the folder and what is directly in it.
+- [`schedule`](../../src/trail/macos/observer.py#L142) raises `FileNotFoundError` for a missing folder. Trail then warns that the folder is not watched. It also watches the folder under the name it has on the disk.
+- [`dispatch_events`](../../src/trail/macos/observer.py#L204) waits for the next batch, or until the `Translator` has something to report without one, such as a deletion after the half second. It gives up a path that vanished only if no further batch is waiting, since the next one may tell where the item went.
 
 A batch that cannot be translated is logged as an error and skipped. An exception would otherwise end the only thread that serves all watches.
 
@@ -170,30 +171,57 @@ The session needs four changes for events that come late, get lost or are not re
 
 ### The last changes before a stop
 
-FSEvents delivers a change some time after it was made. A session that stops at once would miss the last ones. [`WatchdogSession.stop`](../../src/trail/watchdog.py#L1116) waits for the time that the observer gives:
+FSEvents delivers a change some time after it was made. On GitHub's Macs, this took about 11 ms while a folder was in use. After 20 s without a change, it took up to 0.7 s. A script that computes for a while, saves its result and stops at once would lose the result.
+
+[`WatchdogSession.stop`](../../src/trail/watchdog.py#L1116) therefore begins with this:
 
 ```python
         # a change made just before the call may still be on its way
-        arrival = time.monotonic() + delivery_time(self.observer)
+        await catch_up(self.observer, self._trail.dir)
 ```
 
-The time is 0 on Linux, so nothing changes there.
+[`MacObserver.catch_up`](../../src/trail/macos/observer.py#L161) sets the times of the project's `.trail` folder, as a mark. FSEvents reports the mark like any other change, and it reports changes in the order in which they were made. When the mark comes, all earlier changes have come too. The observer does not pass the mark on, so it does not end up in the log.
 
-The session then waits until the observer has passed on all that it read, as before. On macOS, [`MacObserver.is_holding`](../../src/trail/macos/observer.py#L105) tells whether it has. A change first waits in the queue, then possibly as a held path, and last until `Handler` was told of it. Each stage begins before the one before it ends, so no change is overlooked in between.
+Apple does not promise this order. It held on GitHub's Macs in 800 trials with 16 kinds of changes, among them renames, copies, databases and writes through a memory map.
+
+#### How the mark ends the wait
+
+Read the diagram from the top. Solid arrows are calls, and dashed arrows are what comes back.
+
+```mermaid
+sequenceDiagram
+    participant program as a script
+    participant session as the session
+    participant observer as MacObserver
+    participant macos as macOS
+    program->>macos: writes result.csv
+    program->>session: stop()
+    session->>observer: catch_up(.trail)
+    observer->>macos: sets the times of .trail
+    macos-->>observer: result.csv was written
+    macos-->>observer: the times of .trail were set
+    observer-->>session: every change before the call was read
+```
+
+A watch on a folder elsewhere does not cover `.trail`, so it never reads the mark. If there is one, the wait lasts a second longer, `MacObserver.delivery_time`. A Trail that is kept only in memory has no `.trail`, and there the wait is this second alone. If a mark does not come, `catch_up` stops waiting for it after 5 s.
+
+#### Changes that are read but not logged yet
+
+The session then waits until the observer has passed on all that it read, as before. On macOS, [`MacObserver.is_holding`](../../src/trail/macos/observer.py#L125) tells whether it has. A change first waits in the queue, then possibly as a held path, and last until `Handler` was told of it. Each stage begins before the one before it ends, so no change is overlooked in between.
 
 ### Long writes
 
 macOS reports nothing about a file while a program writes to it. A new file of a long export would be registered after 10 quiet seconds, and its end would be logged as a second write.
 
-The `Translator` therefore looks at a new file every 2 s until it is closed or has not changed for 10 s ([`_grow`](../../src/trail/macos/translate.py#L509)). If the file changed, it reports `modified`. The whole write stays one record, as on Linux.
+The `Translator` therefore looks at a new file every 2 s until it is closed or has not changed for 10 s ([`_grow`](../../src/trail/macos/translate.py#L520)). If the file changed, it reports `modified`. The whole write stays one record, as on Linux.
 
 It also reports such a file as `opened`, so the session knows that a writer still has it. No program was seen to open it, so the event is marked as synthetic. [`Handler.count`](../../src/trail/watchdog.py#L734) does not count these in the access of a dataset.
 
 ### Dropped events
 
-If too much happens at once, FSEvents drops events and names a folder to look at again. The `Translator` then compares every path that it knows in this folder ([`_recall`](../../src/trail/macos/translate.py#L318)). Writes, moves and deletions of tracked files are found this way.
+If too much happens at once, FSEvents drops events and names a folder to look at again. The `Translator` then compares every path that it knows in this folder ([`_recall`](../../src/trail/macos/translate.py#L322)). Writes, moves and deletions of tracked files are found this way.
 
-New files are not found, because the `Translator` does not know them. For a folder that is watched with everything in it, it reports the folder as `modified`, an event that Trail never gets otherwise. [`WatchdogSession.apply_directory`](../../src/trail/watchdog.py#L1584) then warns that changes were lost and scans the folder. watchdog 7.1.1 has an `EventsLostEvent` for Linux and Windows, which could end in the same method later.
+New files are not found, because the `Translator` does not know them. For a folder that is watched with everything in it, it reports the folder as `modified`, an event that Trail never gets otherwise. [`WatchdogSession.apply_directory`](../../src/trail/watchdog.py#L1586) then warns that changes were lost and scans the folder. watchdog 7.1.1 has an `EventsLostEvent` for Linux and Windows, which could end in the same method later.
 
 The parent of a project is different. It is watched only to see the project itself renamed or deleted, and it can be a home folder in which much happens that Trail has no interest in. If its events are dropped, the `Translator` compares only the known paths directly in it. The session does not warn or scan. The project has a watch of its own, which reports its own losses.
 
@@ -256,7 +284,7 @@ This step is open. It concerns code that both platforms share, so it is better d
 
 If a user tracks `Data.csv` and later `data.csv` on a Mac, Trail has two assets for one file, and its events go to one of them. The cause is that `Path.resolve()` keeps a name as it was typed there.
 
-A function that returns the name on the disk would fix it. [`_path_on_disk`](../../src/trail/macos/observer.py#L177) does this for folders already. The function would take the place of `.expanduser().resolve()` where Trail reads a path that a user typed. There are about 25 such places, most of them in `entry.py`, `asset.py`, `rule.py`, `trail.py` and the console. The module `trail.paths`, which the Windows branch adds, would be a place for it.
+A function that returns the name on the disk would fix it. [`_path_on_disk`](../../src/trail/macos/observer.py#L259) does this for folders already. The function would take the place of `.expanduser().resolve()` where Trail reads a path that a user typed. There are about 25 such places, most of them in `entry.py`, `asset.py`, `rule.py`, `trail.py` and the console. The module `trail.paths`, which the Windows branch adds, would be a place for it.
 
 ## Bringing the branch onto your current work
 

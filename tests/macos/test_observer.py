@@ -12,11 +12,12 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
-from watchdog.observers.api import ObservedWatch
+from watchdog.observers.api import EventQueue, ObservedWatch
 
 from trail import Trail
 from trail.event import FileAccessEvent, WatchdogEvent
 from trail.macos.observer import MacObserver, _MacEmitter
+from trail.macos.states import fold
 from trail.macos.translate import Flag, Native
 
 from .labels import event_labels
@@ -57,6 +58,20 @@ class HoldingCollector(EventCollector):
         """Keep whether the observer holds something, then the event."""
         self.was_holding.append(self.observer.is_holding)
         super().on_any_event(event)
+
+
+def wait_until_all_is_told(
+        observer: MacObserver,
+        folder: Path,
+) -> None:
+    """
+    Wait until the handlers were told of every change made so far.
+
+    The times of a folder are set for it. It should be in what the observer watches.
+    """
+    asyncio.run(observer.catch_up(folder))
+    while observer.is_holding:
+        time.sleep(0.01)
 
 
 @pytest.fixture
@@ -109,12 +124,12 @@ class TestMacObserver:
         observer.states.pin([data])
         observer.schedule(collector, str(tmp_path), recursive=True)
         # macOS can tell a new watch that the file was made a moment ago
-        time.sleep(observer.delivery_time)
+        wait_until_all_is_told(observer, tmp_path)
         with data.open('a', encoding='utf-8') as file:
             file.write('new\n')
             file.flush()
             os.fsync(file.fileno())
-            time.sleep(observer.delivery_time)
+            wait_until_all_is_told(observer, tmp_path)
             assert collector.labels == []
         collector.wait_for_label('closed data.csv')
         assert collector.labels == ['modified data.csv', 'closed data.csv']
@@ -144,7 +159,7 @@ class TestMacObserver:
         # on macOS, the old path still finds the file by default
         data.rename(tmp_path / 'Data.csv')
         collector.wait_for_label('moved data.csv Data.csv')
-        time.sleep(observer.translator.hold + observer.delivery_time)
+        wait_until_all_is_told(observer, tmp_path)
         assert collector.labels == ['moved data.csv Data.csv']
 
     def test_a_folder_can_be_watched_in_another_case(
@@ -180,7 +195,7 @@ class TestMacObserver:
         raw.rename(clean)
         collector.wait_for_label('moved raw/a.csv clean/a.csv')
         # neither watch adds a deletion or a creation once the old path is held no longer
-        time.sleep(observer.translator.hold + observer.delivery_time)
+        wait_until_all_is_told(observer, tmp_path)
         assert collector.labels == ['moved raw/a.csv clean/a.csv']
 
     def test_a_file_renamed_onto_a_tracked_one_does_not_delete_it(
@@ -195,7 +210,7 @@ class TestMacObserver:
         staged = tmp_path / 'data.tmp'
         staged.write_text('saved by a program\n', encoding='utf-8')
         staged.replace(data)
-        time.sleep(observer.translator.hold + observer.delivery_time)
+        wait_until_all_is_told(observer, tmp_path)
         assert 'deleted data.csv' not in collector.labels
         assert 'created data.csv' not in collector.labels
         # it is a write of `data.csv` if its event comes a batch before the one of `data.tmp`
@@ -230,7 +245,7 @@ class TestMacObserver:
         (deep / 'inner.csv').write_text('inner\n', encoding='utf-8')
         (tmp_path / 'outer.csv').write_text('outer\n', encoding='utf-8')
         collector.wait_for_label('closed outer.csv')
-        time.sleep(observer.delivery_time)
+        wait_until_all_is_told(observer, tmp_path)
         assert not [
             label
             for label in collector.labels
@@ -278,6 +293,69 @@ class TestMacObserver:
         while not observer.event_queue.empty():
             observer.dispatch_events(observer.event_queue)
         assert collector.labels == ['moved data.csv renamed.csv']
+
+
+class TestCatchUp:
+    """What an observer has read once it caught up."""
+
+    def test_it_has_read_every_change_made_before(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        # nothing but the mark ends the wait in time
+        observer.mark_timeout = 60
+        folder = tmp_path / '.trail'
+        folder.mkdir()
+        observer.states.pin([data])
+        observer.schedule(collector, str(tmp_path), recursive=True)
+        for number in range(200):
+            (tmp_path / f'{number}.csv').write_text('new\n', encoding='utf-8')
+        data.unlink()
+        asyncio.run(asyncio.wait_for(observer.catch_up(folder), timeout=20))
+        while observer.is_holding:
+            time.sleep(0.01)
+        expected = {
+            f'closed {number}.csv'
+            for number in range(200)
+        }
+        expected.add('deleted data.csv')
+        assert expected <= set(collector.labels)
+
+    @pytest.mark.parametrize('name', ['elsewhere', 'watched/missing', None])
+    def test_it_waits_for_as_long_as_a_change_may_take_if_there_is_no_mark(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            tmp_path: Path,
+            name: str | None,
+    ) -> None:
+        observer.delivery_time = 0.2
+        watched = tmp_path / 'watched'
+        watched.mkdir()
+        (tmp_path / 'elsewhere').mkdir()
+        folder = None
+        if name is not None:
+            folder = tmp_path / name
+        observer.schedule(collector, str(watched), recursive=True)
+        start = time.monotonic()
+        asyncio.run(observer.catch_up(folder))
+        assert time.monotonic() - start >= 0.2
+
+    def test_only_new_times_of_the_folder_are_the_mark(self, tmp_path: Path) -> None:
+        watch = ObservedWatch(str(tmp_path), recursive=False)
+        emitter = _MacEmitter(EventQueue(), watch)
+        folder = tmp_path / 'project' / '.trail'
+        emitter.mark = fold(str(folder))
+        # the creation of the folder can still be on its way when the mark is set
+        created = Flag.CREATED | Flag.IS_DIRECTORY
+        emitter.events_callback([str(folder)], [1], [created], [1])
+        assert not emitter.has_read_mark
+        # what is this deep in a watch that is not recursive is left out otherwise
+        emitter.events_callback([str(folder)], [1], [created | Flag.TIMES], [2])
+        assert emitter.has_read_mark
 
 
 class TestIsHolding:
