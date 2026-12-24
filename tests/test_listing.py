@@ -398,7 +398,7 @@ class TestOnTrailCommand:
             trail = console._trail
             root = console.root
             included = list(trail.ontrail)
-            excluded = list(trail.offtrail)
+            offtrail_rules = list(trail.offtrail)
             for name in ('add', 'remove'):
                 path = root / name
                 path.write_text('asset\n', encoding='utf-8')
@@ -407,7 +407,7 @@ class TestOnTrailCommand:
                 self.submit_for_output(console, f'offtrail ./{name}')
                 assert path not in trail.assets
             assert list(trail.ontrail) == included
-            assert list(trail.offtrail) == excluded
+            assert list(trail.offtrail) == offtrail_rules
             assert console.commands.find('track') is None
             assert console.commands.find('untrack') is None
 
@@ -512,7 +512,7 @@ class TestCliSubcommands:
                 assert code == 0
                 assert "already tracked: file.csv" in stdout_buffer.getvalue()
 
-                # untrack file via shell subcommand
+                # offtrail a file via shell subcommand
                 stdout_buffer = io.StringIO()
                 with redirect_stdout(stdout_buffer):
                     code = main(["offtrail", "file.csv"])

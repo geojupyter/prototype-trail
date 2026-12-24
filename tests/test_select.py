@@ -15,7 +15,7 @@ from trail.event import AddAssetEvent, Events
 
 class TestSelect:
     """
-    Five events: a.csv, b.csv and c.csv tracked, a.csv untracked, then tracked again under a
+    Five events: a.csv, b.csv and c.csv tracked, a.csv offtrailed, then tracked again under a
     new asset. Their timestamps are pinned a minute apart from 10:00 UTC today.
     """
 

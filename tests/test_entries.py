@@ -69,7 +69,7 @@ class TestEntries:
             assert len(trail.entries) == 4
             assert repr(trail.entries).startswith('Entries (4)\n    0. Dir\n')
 
-    def test_an_untracked_path_stays_untracked_after_a_reload(self) -> None:
+    def test_an_offtrailed_path_stays_offtrailed_after_a_reload(self) -> None:
         with self.project_with_data_folder_and_new_csv() as root:
             csv = root / 'new.csv'
             trail = Trail(root)
@@ -78,7 +78,7 @@ class TestEntries:
             restored = Trail(root)
             assert csv in restored.entries.untracked
             assert csv not in restored.assets
-            # tracked again, the path is no longer untracked
+            # tracked again, the path is no longer offtrailed
             restored.ontrail(csv)
             assert csv not in restored.entries.untracked
 

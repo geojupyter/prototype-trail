@@ -18,7 +18,7 @@ class TestOnTrail:
     @staticmethod
     @contextmanager
     def project_with_premade_ontrail() -> Iterator[Path]:
-        """Yield a project that takes `*.csv`, with nested and hidden CSVs."""
+        """Yield a project that takes `*.csv`, with nested and offtrailed CSVs."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             (root / '.ontrail').write_text('# premade\n./\n*.csv\n', encoding='utf-8')
@@ -26,8 +26,8 @@ class TestOnTrail:
             (root / 'notes.txt').write_text('a\n', encoding='utf-8')
             (root / 'folder').mkdir()
             (root / 'folder' / 'nested.CSV').write_text('a\n', encoding='utf-8')
-            (root / '.hidden').mkdir()
-            (root / '.hidden' / 'secret.csv').write_text('a\n', encoding='utf-8')
+            (root / '.offtrailed').mkdir()
+            (root / '.offtrailed' / 'secret.csv').write_text('a\n', encoding='utf-8')
             yield root
 
     def test_instantiation_tracks_the_files_the_rules_take(self) -> None:
@@ -37,7 +37,7 @@ class TestOnTrail:
             # patterns and paths are both lowercased to match
             assert root / 'folder' / 'nested.CSV' in trail.assets
             assert root / 'notes.txt' not in trail.assets
-            assert root / '.hidden' / 'secret.csv' not in trail.assets
+            assert root / '.offtrailed' / 'secret.csv' not in trail.assets
 
     def test_scanning_is_idempotent_and_survives_reload(self) -> None:
         with self.project_with_premade_ontrail() as root:
@@ -48,7 +48,7 @@ class TestOnTrail:
             assert len(reloaded.events) == events
             assert root / 'top.csv' in reloaded.assets
 
-    def test_untracked_files_stay_untracked(self) -> None:
+    def test_offtrailed_files_stay_offtrailed(self) -> None:
         with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
             trail.offtrail(root / 'top.csv')
@@ -61,7 +61,7 @@ class TestOnTrail:
             ontrail = trail.ontrail
             offtrail = trail.offtrail
             included = (root / '.ontrail').read_text(encoding='utf-8')
-            excluded = (root / '.offtrail').read_text(encoding='utf-8')
+            offtrail_text = (root / '.offtrail').read_text(encoding='utf-8')
             path = root / 'notes.txt'
             asset: Asset = ontrail(path)
             assert trail.assets[path] is asset
@@ -76,7 +76,7 @@ class TestOnTrail:
             assert list(ontrail) == ['./', '*.csv']
             assert list(offtrail) == ['.*']
             assert (root / '.ontrail').read_text(encoding='utf-8') == included
-            assert (root / '.offtrail').read_text(encoding='utf-8') == excluded
+            assert (root / '.offtrail').read_text(encoding='utf-8') == offtrail_text
             assert not hasattr(trail, 'track')
             assert not hasattr(trail, 'untrack')
 
@@ -121,11 +121,11 @@ class TestOnTrail:
             assert not trail.scopes
             assert (root / '.ontrail').read_text(encoding='utf-8') == '# premade\n./\n'
 
-    def test_adding_a_hidden_directory_walks_it(self) -> None:
+    def test_adding_an_offtrailed_directory_walks_it(self) -> None:
         with self.project_with_premade_ontrail() as root:
             trail = Trail(root)
-            assert trail.ontrail.add('.hidden/') == ['.hidden/']
-            assert root / '.hidden' / 'secret.csv' in trail.assets
+            assert trail.ontrail.add('.offtrailed/') == ['.offtrailed/']
+            assert root / '.offtrailed' / 'secret.csv' in trail.assets
 
     def test_adding_one_dirasset_tracks_it(self) -> None:
         with self.project_with_premade_ontrail() as root:

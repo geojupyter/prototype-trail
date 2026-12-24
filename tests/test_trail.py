@@ -291,7 +291,7 @@ class TestTrail:
         asyncio.run(run())
 
     @needs_opens
-    def test_untracked_file_stays_untracked_after_new_session(self) -> None:
+    def test_offtrailed_file_stays_offtrailed_after_new_session(self) -> None:
         async def run() -> None:
             with self.folder_with_dataset_csv() as root:
                 csv = root / 'dataset.csv'
@@ -396,7 +396,7 @@ class TestTrail:
             assert Trail(ceiling / '.trail').dir == ceiling / '.trail'
             assert Trail(ceiling).dir == ceiling / '.trail'
 
-    def test_track_untrack_and_retrack_history_can_be_restored(self) -> None:
+    def test_track_offtrail_and_retrack_history_can_be_restored(self) -> None:
         with self.folder_with_dataset_csv() as root:
             csv = root / 'dataset.csv'
             trail = Trail(root, ontrail='general')
@@ -1019,15 +1019,15 @@ if __name__ == "__main__":
             "persistent trail survives new sessions",
         ),
         (
-            "test_untracked_file_stays_untracked_after_new_session",
-            "untracked files stay untracked",
+            "test_offtrailed_file_stays_offtrailed_after_new_session",
+            "offtrailed files stay offtrailed",
         ),
         (
             "test_deleted_csv_history_can_be_restored",
             "deleted CSV history is restored",
         ),
         (
-            "test_track_untrack_and_retrack_history_can_be_restored",
+            "test_track_offtrail_and_retrack_history_can_be_restored",
             "tracking changes replay with stable entry identities",
         ),
         (

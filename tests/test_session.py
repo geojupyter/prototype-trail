@@ -98,14 +98,14 @@ class TestSession:
             session.handler.on_any_event(FileModifiedEvent(str(root / 'a.csv')))
             assert loop.wakeups == 2
 
-    @pytest.mark.parametrize('offtrail', ['', '.*\n!.hidden/\n'])
-    def test_new_files_in_an_included_hidden_folder_are_seen(self, offtrail: str) -> None:
+    @pytest.mark.parametrize('offtrail', ['', '.*\n!.dot/\n'])
+    def test_new_files_in_a_folder_that_is_not_offtrailed_are_seen(self, offtrail: str) -> None:
         with self.folder_with_three_csvs() as root:
             (root / '.ontrail').write_text('./\n*.csv\n', encoding='utf-8')
             (root / '.offtrail').write_text(offtrail, encoding='utf-8')
-            hidden = root / '.hidden'
-            hidden.mkdir()
-            csv = hidden / 'new.csv'
+            folder = root / '.dot'
+            folder.mkdir()
+            csv = folder / 'new.csv'
 
             async def run() -> None:
                 trail = Trail(root)
@@ -118,26 +118,26 @@ class TestSession:
     def test_changing_offtrail_updates_the_live_directory_filter(self) -> None:
         with self.folder_with_three_csvs() as root:
             (root / '.ontrail').write_text('./\n*.csv\n', encoding='utf-8')
-            hidden = root / '.hidden'
-            hidden.mkdir()
-            csv = hidden / 'new.csv'
+            offtrailed = root / '.offtrailed'
+            offtrailed.mkdir()
+            csv = offtrailed / 'new.csv'
 
             async def run() -> None:
                 trail = Trail(root)
                 async with trail.watchdog.session:
-                    trail.offtrail.add('!.hidden/')
+                    trail.offtrail.add('!.offtrailed/')
                     csv.write_text('new\n', encoding='utf-8')
                     await self.wait_until(lambda: csv in trail.assets)
 
             asyncio.run(run())
 
-    def test_ignored_folders_keep_events_for_explicitly_tracked_assets(self) -> None:
+    def test_offtrailed_folders_keep_events_for_explicitly_tracked_assets(self) -> None:
         with self.folder_with_three_csvs() as root:
-            ignored = root / 'ignored'
-            ignored.mkdir()
-            csv = ignored / 'explicit.csv'
+            offtrailed = root / 'offtrailed'
+            offtrailed.mkdir()
+            csv = offtrailed / 'explicit.csv'
             csv.write_text('old\n', encoding='utf-8')
-            (root / '.offtrail').write_text('ignored/\n', encoding='utf-8')
+            (root / '.offtrail').write_text('offtrailed/\n', encoding='utf-8')
 
             async def run() -> None:
                 trail = Trail(root, ontrail=None)
@@ -160,12 +160,12 @@ class TestSession:
 
             asyncio.run(run())
 
-    def test_a_file_moved_out_of_an_ignored_directory_is_tracked(self) -> None:
+    def test_a_file_moved_out_of_an_offtrailed_directory_is_tracked(self) -> None:
         with self.folder_with_three_csvs() as root:
             (root / '.ontrail').write_text('./\n*.csv\n', encoding='utf-8')
-            hidden = root / '.hidden'
-            hidden.mkdir()
-            source = hidden / 'new.csv'
+            offtrailed = root / '.offtrailed'
+            offtrailed.mkdir()
+            source = offtrailed / 'new.csv'
             source.write_text('new\n', encoding='utf-8')
             trail = Trail(root)
             session = trail.watchdog.session

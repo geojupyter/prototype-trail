@@ -145,8 +145,8 @@ class TestInit:
         with self.project_with_csvs_and_notes() as root:
             (root / ".ontrail").write_text("# mine\n./\n*.md\n", encoding="utf-8")
             first = Trail(root)
-            ignored = "# mine\n.*\n*.tmp\n"
-            (root / ".offtrail").write_text(ignored, encoding="utf-8")
+            offtrail_text = "# mine\n.*\n*.tmp\n"
+            (root / ".offtrail").write_text(offtrail_text, encoding="utf-8")
             events = len(first.events)
             trail = self.run_init_with_keys(root / "folder", ENTER)
             assert trail.dir == root / ".trail"
@@ -154,7 +154,7 @@ class TestInit:
             assert len(trail.events) >= events
             default = (PRESETS / "default.txt").read_text(encoding="utf-8")
             assert (root / ".ontrail").read_text(encoding="utf-8") == default
-            assert (root / ".offtrail").read_text(encoding="utf-8") == ignored
+            assert (root / ".offtrail").read_text(encoding="utf-8") == offtrail_text
             # what was tracked before stays tracked
             assert root / "notes.md" in trail.assets
 

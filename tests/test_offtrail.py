@@ -12,7 +12,7 @@ from trail.asset import Asset
 
 
 class TestOffTrail:
-    """`.offtrail`, the rules of what is never tracked. They are decided before `.ontrail`."""
+    """`.offtrail`, the rules of what is offtrailed. They are decided before `.ontrail`."""
 
     @staticmethod
     @contextmanager
@@ -45,7 +45,7 @@ class TestOffTrail:
     def test_a_trail_without_a_directory_holds_the_default(self) -> None:
         assert list(Trail().offtrail) == ['.*']
 
-    def test_dotfiles_are_not_tracked(self) -> None:
+    def test_dotfiles_are_offtrailed(self) -> None:
         with self.project_with_optional_offtrail() as root:
             trail = Trail(root)
             assert root / 'a.csv' in trail.assets
@@ -68,13 +68,13 @@ class TestOffTrail:
             assert root / '.env' in trail.assets
             assert root / 'data' / '.~b.csv' not in trail.assets
 
-    def test_an_empty_offtrail_ignores_nothing(self) -> None:
+    def test_an_empty_offtrail_offtrails_nothing(self) -> None:
         with self.project_with_optional_offtrail('') as root:
             trail = Trail(root)
             assert root / '.env' in trail.assets
             assert root / 'data' / '.~b.csv' in trail.assets
 
-    def test_a_walk_skips_an_ignored_folder(self) -> None:
+    def test_a_walk_skips_an_offtrailed_folder(self) -> None:
         with self.project_with_optional_offtrail('.*\nnode_modules/\n') as root:
             trail = Trail(root)
             assert root / 'node_modules' / 'c.csv' not in trail.assets
@@ -82,17 +82,17 @@ class TestOffTrail:
         with self.project_with_optional_offtrail() as root:
             assert root / 'node_modules' / 'c.csv' in Trail(root).assets
 
-    def test_a_dir_inside_a_hidden_folder_keeps_its_files(self) -> None:
+    def test_a_dir_inside_an_offtrailed_folder_keeps_its_files(self) -> None:
         with self.project_with_optional_offtrail() as root:
-            (root / '.hidden' / 'data').mkdir(parents=True)
-            (root / '.hidden' / 'loose.csv').write_text('l\n', encoding='utf-8')
-            (root / '.hidden' / 'data' / 'kept.csv').write_text('k\n', encoding='utf-8')
+            (root / '.offtrailed' / 'data').mkdir(parents=True)
+            (root / '.offtrailed' / 'loose.csv').write_text('l\n', encoding='utf-8')
+            (root / '.offtrailed' / 'data' / 'kept.csv').write_text('k\n', encoding='utf-8')
             trail = Trail(root)
-            trail.ontrail.add('.hidden/data/')
-            assert root / '.hidden' / 'data' / 'kept.csv' in trail.assets
-            assert root / '.hidden' / 'loose.csv' not in trail.assets
+            trail.ontrail.add('.offtrailed/data/')
+            assert root / '.offtrailed' / 'data' / 'kept.csv' in trail.assets
+            assert root / '.offtrailed' / 'loose.csv' not in trail.assets
 
-    def test_a_directory_rule_ignores_directory_assets_only(self) -> None:
+    def test_a_directory_rule_offtrails_directory_assets_only(self) -> None:
         with self.project_with_optional_offtrail('*.zarr/\n') as root:
             (root / 'cube.zarr').mkdir()
             (root / 'file.zarr').write_text('a\n', encoding='utf-8')
@@ -112,7 +112,7 @@ class TestOffTrail:
             assert root / 'cube.zarr' in trail.assets
             assert root / 'file.zarr' not in trail.assets
 
-    def test_adding_a_rule_leaves_what_it_ignores_tracked(self) -> None:
+    def test_adding_a_rule_leaves_what_it_offtrails_tracked(self) -> None:
         with self.project_with_optional_offtrail() as root:
             trail = Trail(root)
             with pytest.warns(UserWarning, match="adding './a.csv' to .offtrail leaves 1 asset"):
@@ -123,7 +123,7 @@ class TestOffTrail:
             trail.offtrail.add('later.csv')
             assert trail.assets.scan(root / 'later.csv') == ()
 
-    def test_removing_a_rule_tracks_what_it_ignored(self) -> None:
+    def test_removing_a_rule_tracks_what_it_offtrailed(self) -> None:
         with self.project_with_optional_offtrail('# dotfiles\n.*\n') as root:
             trail = Trail(root)
             assert root / '.env' not in trail.assets

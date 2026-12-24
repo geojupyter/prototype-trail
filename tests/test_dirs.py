@@ -68,7 +68,7 @@ class TestDirs:
             assert isinstance(removal, RemoveDirEvent)
             assert removal.entry is addition.entry
             assert root / 'raw' not in trail.dirs
-            # added again, it is a new Dir, as an untracked file tracked again is a new asset
+            # added again, it is a new Dir, as an offtrailed file tracked again is a new asset
             trail.ontrail.add('raw/')
             assert trail.dirs[root / 'raw'].id != first
             assert Trail(root).dirs[root / 'raw'].id == trail.dirs[root / 'raw'].id
@@ -132,7 +132,7 @@ class TestDirs:
             assert isinstance(removal, RemoveDirEvent)
             assert removal.entry is data
             assert "'data/' names a directory asset" in trail.ontrail.warnings[0]
-            # untracked, the line in .ontrail makes it a Dir again, under a new ID
+            # offtrailed, the line in .ontrail makes it a Dir again, under a new ID
             trail.offtrail(root / 'data')
             assert trail.dirs[root / 'data'].id != data.id
 

@@ -109,7 +109,7 @@ class TestWatches:
             }
             assert not trail.watchdog.covers(root / 'other')
 
-    def test_events_below_a_hidden_directory_are_dropped(self) -> None:
+    def test_events_below_an_offtrailed_directory_are_dropped(self) -> None:
         with self.project_with_raw_data_folder('./', '*.json') as root:
             venv = root / '.venv' / 'lib'
             venv.mkdir(parents=True)
@@ -137,7 +137,7 @@ class TestWatches:
 
             asyncio.run(run())
 
-    def test_a_dir_below_a_hidden_directory_is_still_seen(self) -> None:
+    def test_a_dir_below_an_offtrailed_directory_is_still_seen(self) -> None:
         with self.project_with_raw_data_folder('./', '.config/app/', '*.json') as root:
             app = root / '.config' / 'app'
             app.mkdir(parents=True)
