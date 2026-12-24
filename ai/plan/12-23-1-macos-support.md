@@ -28,6 +28,7 @@ Each step is one commit and leaves the test suite passing, except for a test of 
 - [x] Step 10: Run the tests of writes, and the CI, on macOS
 - [x] Step 11: Keep a deletion that is found while a session stops
 - [x] Step 12: Look only as far as a watch goes after macOS dropped events
+- [x] Step 13: Let the stand-in name a replaced file, as a Mac does
 - [ ] Open: Run the suite and the probe on a Mac
 - [ ] Open: One file tracked under two spellings
 
@@ -218,7 +219,7 @@ The stand-in is a pytest plugin that stays off unless it is asked for. It watche
 python -m pytest -p tests.fsevents_simulation
 ```
 
-Its options make it less kind. They delay events, shuffle them, repeat the changes from before a watch, or name the replaced file in a rename. `--fsevents-observer watchdog` runs the suite with watchdog's own observer, which fails the same tests as on GitHub's Macs. The plugin is in a commit of its own and nothing else needs it, so it can be dropped.
+Its options make it less kind. They delay events, shuffle them, or repeat the changes from before a watch. `--fsevents-observer watchdog` runs the suite with watchdog's own observer, which fails the same tests as on GitHub's Macs. The plugin is in a commit of its own and nothing else needs it, so it can be dropped.
 
 ## Questions for a Mac
 

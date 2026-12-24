@@ -10,7 +10,8 @@ the way FSEvents tells them:
 - An event names a path and the inode number of an item. It has the flags of all that happened to
   the two before.
 - A file counts as modified once a program that wrote to it closes it.
-- A rename is two events, one for each path.
+- A rename is two events, one for each path. If another file was at the new path, a third event
+  names it there.
 - The events come in batches. A batch names the same path and inode number once.
 
 `pytest --help` lists the options that make it less kind, under "FSEvents simulation". It shows what
@@ -143,7 +144,6 @@ class Options(NamedTuple):
 
     delay: float
     replay: float
-    is_replaced_inode: bool
     shuffle: int | None
     trace: Path | None
 
@@ -153,7 +153,6 @@ class Options(NamedTuple):
         out = cls(
             delay=config.getoption('--fsevents-delay'),
             replay=config.getoption('--fsevents-replay'),
-            is_replaced_inode=config.getoption('--fsevents-replaced-inode'),
             shuffle=config.getoption('--fsevents-shuffle'),
             trace=config.getoption('--fsevents-trace'),
         )
@@ -520,7 +519,7 @@ class Daemon(FileSystemEventHandler):
                     and os.fsdecode(event.src_path) == path
                     for _, event in self.queue
                 ),
-                timeout=0.05,
+                timeout=0.02,
             )
         was_written = not was_opened_later
         return was_written
@@ -555,7 +554,7 @@ class Daemon(FileSystemEventHandler):
             destination: str,
             kind: Flag,
     ) -> None:
-        """Post the two events of a rename."""
+        """Post an event for each path of a rename, and one for an item that it replaced."""
         inode = self.inodes.pop(source, None)
         if inode is None:
             inode, _ = self.inode_and_kind_of_new_item(destination)
@@ -566,13 +565,9 @@ class Daemon(FileSystemEventHandler):
             if path.startswith(below):
                 self.inodes[destination + path[len(source):]] = self.inodes.pop(path)
         self.post_to_streams(source, inode, Flag.RENAMED | kind)
-        named = inode
-        if (
-            self.options.is_replaced_inode
-            and replaced is not None
-        ):
-            named = replaced
-        self.post_to_streams(destination, named, Flag.RENAMED | kind)
+        self.post_to_streams(destination, inode, Flag.RENAMED | kind)
+        if replaced is not None:
+            self.post_to_streams(destination, replaced, Flag.RENAMED | kind)
         if source in self.written:
             self.written.discard(source)
             self.written.add(destination)
@@ -622,11 +617,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         type=int,
         metavar='SEED',
         help='shuffle every batch, and hold half of some batches back for the next one',
-    )
-    group.addoption(
-        '--fsevents-replaced-inode',
-        action='store_true',
-        help='where a file was renamed onto another, name the one that was replaced',
     )
     group.addoption(
         '--fsevents-replay',
