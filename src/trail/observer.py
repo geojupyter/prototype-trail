@@ -46,6 +46,17 @@ def is_behind(observer: BaseObserver) -> bool:
     return is_behind
 
 
+def delivery_time(observer: BaseObserver) -> float:
+    # ai: review docstring
+    """
+    Return the seconds a change may take to reach an observer.
+
+    It is 0 where the system queues a change as it is made. FSEvents on macOS delivers it later.
+    """
+    out = getattr(observer, 'delivery_time', 0.0)
+    return out
+
+
 def pin(
         observer: BaseObserver,
         paths: Iterable[Path],

@@ -5,13 +5,16 @@ import pytest
 # FSEvents exists only on macOS. `tests/fsevents_simulation.py` stands in for it on Linux
 pytest.importorskip('_watchdog_fsevents', reason='there is no FSEvents')
 
+import asyncio
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 
+from trail import Trail
+from trail.event import WatchdogEvent
 from trail.macos.observer import MacObserver
 
 from .labels import event_labels
@@ -182,3 +185,46 @@ class TestMacObserver:
             for label in collector.labels
             if 'inner.csv' in label
         ]
+
+
+class TestStop:
+    """What a session logs of a change made just before it stops."""
+
+    @staticmethod
+    def labels_logged_of_a_change_just_before_stop(
+            data: Path,
+            change: Callable[[], object],
+    ) -> list[str]:
+        """Track a file, make a change, stop the session at once, and label what it logged."""
+        async def run() -> list[WatchdogEvent]:
+            """Return the filesystem events of the session."""
+            trail = Trail(data.parent, ontrail=None)
+            trail.ontrail(data)
+            change()
+            await trail.watchdog.session.stop()
+            out = [
+                event
+                for event in trail.events
+                if isinstance(event, WatchdogEvent)
+            ]
+            return out
+
+        out = event_labels(asyncio.run(run()), data.parent)
+        return out
+
+    def test_a_deletion_is_logged(self, data: Path) -> None:
+        # it reaches the observer only after `stop` was called
+        labels = self.labels_logged_of_a_change_just_before_stop(data, data.unlink)
+        assert labels == ['deleted data.csv']
+
+    def test_a_file_that_left_every_watched_folder_is_deleted(
+            self,
+            data: Path,
+            tmp_path_factory: pytest.TempPathFactory,
+    ) -> None:
+        elsewhere = tmp_path_factory.mktemp('elsewhere') / 'data.csv'
+        labels = self.labels_logged_of_a_change_just_before_stop(
+            data,
+            lambda: data.rename(elsewhere),
+        )
+        assert labels == ['deleted data.csv']
