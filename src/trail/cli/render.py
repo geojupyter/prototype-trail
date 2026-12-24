@@ -16,6 +16,7 @@ from trail.event import (
     AddAssetEvent,
     AddDirEvent,
     Event,
+    InitTrailEvent,
     RemoveAssetEvent,
     RemoveDirEvent,
     WatchdogEvent,
@@ -27,10 +28,12 @@ if TYPE_CHECKING:
 
 
 class Renderer(Node):
+    # ai: review docstring
     """
-    Turns the Trail's events, assets and Dirs into feed rows. Wording choices such as an event's
-    verb are presentation only, so a later provenance export can word the same events differently.
-    The Renderer holds no state. The feed tracks the current date itself.
+    The formatter of the Trail's events, assets and Dirs as feed rows.
+
+    Wording choices such as an event's verb are presentation only. The Renderer holds no state.
+    The feed tracks the current date itself.
     """
 
     _parent: Console
@@ -47,8 +50,15 @@ class Renderer(Node):
         local: datetime,
         pattern: str,
     ) -> StyleAndTextTuples:
+        # ai: review docstring
         """
-        Returns the date row printed when events cross into a new day.
+        Return the date row printed when events cross into a new day.
+
+        Args:
+            local:
+                The local time whose date is shown.
+            pattern:
+                A `strftime` format.
 
         Thursday 01 October 2026
         """
@@ -59,9 +69,11 @@ class Renderer(Node):
         item: Detailed,
         position: int,
     ) -> list[StyleAndTextTuples]:
+        # ai: review docstring
         """
-        Returns the rows for an event or asset: a heading, then one line per field. Fields come from
-        the item's `details`, so a new field shows up here automatically.
+        Return the rows for an event or asset: a heading, then one line per field of `details`.
+
+        An event with an entry also gets a line for the entry's id.
 
         0. Asset
             id: 9b0c596b228d425bbefdce16a82fe3dd
@@ -80,7 +92,8 @@ class Renderer(Node):
         event: Event,
         position: int,
     ) -> list[StyleAndTextTuples]:
-        """Returns the rows the feed prints for an event. Same as `record`."""
+        # ai: review docstring
+        """Return the rows the feed prints for an event. Same as `record`."""
         return self.record(event, position)
 
     def heading(
@@ -88,8 +101,11 @@ class Renderer(Node):
         item: Detailed,
         position: int,
     ) -> StyleAndTextTuples:
+        # ai: review docstring
         """
-        Returns the record's position and class name. The class name is coloured by the event's verb.
+        Return the record's position and class name.
+
+        An event's class name is coloured by its verb.
 
         4. WatchdogEvent
         """
@@ -100,18 +116,24 @@ class Renderer(Node):
         return out
 
     def style(self, item: Detailed) -> str:
+        # ai: review docstring
         """
-        Returns the style class for a heading. Events are coloured by their verb, or
-        `class:event` if the verb has no style. Assets use `class:kind`.
+        Return the style class for a heading.
+
+        Events are coloured by their verb, or `class:event` if the verb has no style. Assets and
+        Dirs use `class:kind`.
         """
         if isinstance(item, Event):
             return VERB_STYLES.get(self.verb(item), "class:event")
         return "class:kind"
 
     def parameters(self, item: Detailed) -> Iterator[tuple[str, str]]:
+        # ai: review docstring
         """
-        Yields each field's name and display value. For an event, the id of the asset or the
-        Dir it was recorded against comes last.
+        Yield each field's name and display value.
+
+        Empty lists, such as a Dir without scopes, are left out. For an event, the id of the asset
+        or the Dir it was recorded against comes last.
         """
         for name, value in item.details():
             # an empty list, such as a Dir without scopes, is left out
@@ -140,18 +162,23 @@ class Renderer(Node):
         name: str,
         value: object,
     ) -> str:
+        # ai: review docstring
         """
-        Returns a field value as text. Path fields go through `display`. Other values use
-        `fmt.flat`, so a list is shown on one line.
+        Return a field value as text.
+
+        Path fields go through `display`. Other values use `fmt.flat`. A list is shown on one line.
         """
         if name.endswith("path"):
             value = self.display(value)
         return fmt.flat(value)
 
     def emblem(self) -> list[str]:
+        # ai: review docstring
         """
-        Returns `emblem_length` glyphs chosen by the Trail id. A Trail always gets the same glyphs
-        in the same order. Two Trails can share an emblem, but this is unlikely.
+        Return `emblem_length` glyphs chosen by the Trail id.
+
+        A Trail always gets the same glyphs in the same order. Two Trails can share an emblem, but
+        this is unlikely.
 
         >>> self._trail.id
         '1ff756ca11b54b3994c7b26bbda99c0a'
@@ -166,9 +193,15 @@ class Renderer(Node):
         ]
 
     def welcome(self, returning: bool) -> StyleAndTextTuples:
+        # ai: review docstring
         """
-        Returns the welcome row printed at the top of the banner. The emblem is on the left and
-        its mirror image is on the right. A returning session is welcomed back.
+        Return the welcome row printed at the top of the banner.
+
+        The emblem is on the left and its mirror image is on the right.
+
+        Args:
+            returning:
+                Whether to welcome the user back.
 
         🍃🍄🌲 Welcome back to Trail! 🌲🍄🍃
         """
@@ -186,11 +219,18 @@ class Renderer(Node):
         ]
 
     def header(self) -> StyleAndTextTuples:
+        # ai: review docstring
         """
-        Returns the header row above the command bar. It shows the Trail id, the project root,
-        `(nodir)` if nothing is saved to disk, the asset, Dir and event counts, the open dirasset
-        accesses if there are any, and whether the watchdog is running. It is redrawn on every
-        refresh.
+        Return the header row above the command bar.
+
+        It is redrawn on every refresh. It shows:
+
+        - The Trail id and the project root.
+        - `(nodir)` if nothing is saved to disk.
+        - The asset, Dir and event counts.
+        - The number of open dirasset accesses, if there are any.
+        - Whether the watchdog is running.
+        - The number of subscribed Jupyter servers, while the Jupyter session is active.
 
          trail #1ff756ca11b54b3994c7b26bbda99c0a  ~/project  assets 2  dirs 1  events 14  watching
         """
@@ -229,11 +269,7 @@ class Renderer(Node):
                 server.state == 'subscribed'
                 for server in servers.values()
             )
-            expected = sum(
-                server.state in ('connecting', 'subscribed', 'retrying', 'refused', 'error')
-                for server in servers.values()
-            )
-            counts += f'  jupyter {subscribed}/{expected}'
+            counts += f'  jupyter {subscribed}'
         row.append(("class:header.counts", counts))
         return row
 
@@ -242,9 +278,17 @@ class Renderer(Node):
         path: str | Path,
         directory: bool = False,
     ) -> str:
+        # ai: review docstring
         """
-        Returns a path as the console shows it. Paths under the root are relative to it, and
-        other paths stay absolute. A trailing slash is added when `directory` is True.
+        Return a path as the console shows it.
+
+        Paths under the root are relative to it. Other paths are unchanged.
+
+        Args:
+            path:
+                The path to show.
+            directory:
+                Whether to add a trailing slash.
 
         >>> self.display('/home/user/project/a.csv')
         'a.csv'
@@ -262,13 +306,19 @@ class Renderer(Node):
 
     @staticmethod
     def verb(event: Event) -> str:
+        # ai: review docstring
         """
-        Returns the verb for an event. The verb sets the heading colour.
+        Return the verb for an event.
+
+        The verb sets the heading colour.
+
         - AddAssetEvent is `tracked`, or `discovered` if a rule of `.ontrail` took the asset.
         - RemoveAssetEvent is `untracked`.
         - AddDirEvent is `watched`.
         - RemoveDirEvent is `unwatched`.
         - WatchdogEvent uses its `event_type`. This includes an access to a dirasset.
+        - JupyterEvent uses its `verb`, or `event` if it has none.
+        - InitTrailEvent is `initialized`.
         - Any other event is named after its class.
         """
         if isinstance(event, AddAssetEvent):
@@ -290,6 +340,8 @@ class Renderer(Node):
                 or 'event'
             )
             return out
+        if isinstance(event, InitTrailEvent):
+            return "initialized"
         out = (
             type(event).__name__
             .removesuffix("Event")
@@ -299,9 +351,11 @@ class Renderer(Node):
 
     @staticmethod
     def home(path: Path) -> str:
+        # ai: review docstring
         """
-        Returns the path with the home directory shortened to `~`. Paths outside the home
-        directory are returned unchanged.
+        Return the path with the home directory shortened to `~`.
+
+        Paths outside the home directory are returned unchanged.
 
         >>> Renderer.home(Path('/home/user/project'))
         '~/project'

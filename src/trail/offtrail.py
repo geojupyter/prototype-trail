@@ -16,8 +16,7 @@ from trail.util import PathLike
 if TYPE_CHECKING:
     from trail.asset import Asset
 
-PRESETS: Final = files('trail') / 'offtrail'
-DEFAULT_PRESET: Final = 'default'
+PRESET: Final = files('trail') / 'offtrail.txt'
 
 
 @cache
@@ -25,11 +24,20 @@ def compiled(
         rule: str,
         project: Path,
 ) -> tuple[Path | None, PathSpec | None]:
+    # ai: review docstring
     """
-    Returns the directory a rule of `.offtrail` is anchored to, and the pattern that matches below
-    it, lowercased and without its '!'. The directory is None for a rule without a directory part.
-    The pattern is None for a root such as `data/`, which takes everything below it. Raises
-    ValueError for a line that is not a valid rule.
+    Return the directory and the compiled pattern of a rule of `.offtrail`.
+
+    Returns:
+        The directory the rule is anchored to, and the pattern that matches below it. The pattern
+        is lowercased and has no '!'.
+
+        - The directory is None for a rule without a directory part.
+        - The pattern is None for a root such as `data/`. A root takes everything below it.
+
+    Raises:
+        ValueError:
+            `rule` is not a valid rule.
     """
     base, pattern = Rule(rule).parse(project)
     if (
@@ -88,22 +96,33 @@ def decide(
 
 
 class OffTrail(Rules):
+    # ai: review docstring
     """
-    The rules of `.offtrail`, which exclude paths from automatic tracking before `.ontrail`. A
-    path is decided here first: the last rule that matches it decides, and a rule that starts with
-    '!' takes the path back. Rules are written as in `.ontrail`. A project without the file gets
-    the default preset, so a deleted file comes back. Empty it to ignore nothing. Calling it removes
-    assets without editing the rules.
+    The rules of `.offtrail`.
+
+    They exclude paths from automatic tracking. A path is checked against them before `.ontrail`.
+    The last rule that matches it decides. A rule that starts with '!' takes the path back. Rules
+    are written as in `.ontrail`.
+
+    A project without the file gets the preset when the Trail is opened. A deleted file therefore
+    comes back. Empty the file to ignore nothing. Calling this object removes assets without
+    editing the rules.
     """
 
     filename = '.offtrail'
-    presets = PRESETS
+    preset = PRESET
 
     def __call__(self, *paths: PathLike) -> Asset | list[Asset]:
+        # ai: review docstring
         """
-        Stop tracking each path. Each removal is logged, and the path goes into
-        `trail.entries.untracked`, so `.ontrail` does not take it again. One path returns its
-        asset. Several paths, or a path that is not tracked, return a list.
+        Stop tracking each path.
+
+        Each removal is logged. The path is added to `trail.entries.untracked`, and `.ontrail` does
+        not take it again. A path that is not tracked is skipped.
+
+        Returns:
+            The removed asset if `paths` is one tracked path. Otherwise a list of the removed
+            assets.
         """
         trail = self._trail
         requested = dict.fromkeys(
@@ -133,25 +152,43 @@ class OffTrail(Rules):
         return untracked
 
     def default(self) -> None:
+        # ai: review docstring
         """
-        Copy the default preset to `.offtrail` if the project has no such file. A Trail without a
-        directory holds the default rules in memory.
+        Copy the preset to `.offtrail` if the project has no such file.
+
+        A Trail without a directory holds the preset's rules in memory.
         """
         if self.txt.path is None:
-            text = (self.presets / f'{DEFAULT_PRESET}.txt').read_text(encoding='utf-8')
+            text = self.preset.read_text(encoding='utf-8')
             self.data[:] = self.txt.rules(text.splitlines())
         else:
-            self.txt.create(DEFAULT_PRESET)
+            self.txt.create(self.preset)
 
     def add(
             self,
             *texts: str,
             cwd: PathLike | None = None,
     ) -> list[str]:
+        # ai: review docstring
         """
-        Add a rule to `.offtrail` for each text, made canonical as `OnTrail.add` makes it. A rule
-        already in `.offtrail` is not added again. Assets that a new rule ignores stay tracked, and
-        a warning says how many. `OffTrail.__call__` removes them. Returns the rules added.
+        Add a rule to `.offtrail` for each text.
+
+        A rule already in `.offtrail` is not added again. Assets that a new rule ignores stay
+        tracked, and a warning says how many. `OffTrail.__call__` removes them. Adding a '!' rule
+        scans the Dirs for paths to track.
+
+        Args:
+            *texts:
+                Typed rules. Each is made canonical as `OnTrail.add` makes it.
+            cwd:
+                Directory that relative paths are read from. Defaults to the project directory.
+
+        Returns:
+            The rules added.
+
+        Raises:
+            ValueError:
+                A text is not a valid rule. No rule is added.
         """
         rules = self._canonicalize(texts, cwd)
         project = self.project
@@ -187,9 +224,24 @@ class OffTrail(Rules):
             *texts: str,
             cwd: PathLike | None = None,
     ) -> list[str]:
+        # ai: review docstring
         """
-        Remove the rules of `.offtrail` that each text stands for, compared in canonical form, then
-        track what `.ontrail` takes among the paths they ignored. Returns the rules removed.
+        Remove rules from `.offtrail`.
+
+        Then track what `.ontrail` takes among the paths the removed rules ignored.
+
+        Args:
+            *texts:
+                Typed rules. Each is compared with the rules of the file in canonical form.
+            cwd:
+                Directory that relative paths are read from. Defaults to the project directory.
+
+        Returns:
+            The rules removed.
+
+        Raises:
+            ValueError:
+                A text holds no rule, such as a blank string or a lone '!'.
         """
         removed = self._matching(texts, cwd)
         if not removed:
@@ -207,14 +259,22 @@ class OffTrail(Rules):
             path: Path,
             directory: bool = False,
     ) -> str | None:
+        # ai: review docstring
         """
-        Returns the last rule that matches a path, or None. Case is ignored. `directory` says
-        whether the path is a directory, which a rule ending in '/' needs.
+        Return the last rule that matches a path, or None.
+
+        Case is ignored below the directory a rule is anchored to.
 
         - A rule without a directory part, such as `.*`, matches at any depth below the deepest Dir
-          above the path. The folders above that Dir never decide, so a Dir named inside a hidden
+          above the path. The folders above that Dir never decide. A Dir named inside a hidden
           folder keeps its files.
         - A rule with a directory part, such as `data/secrets/`, is anchored as in `.ontrail`.
+
+        Args:
+            path:
+                Absolute path to check.
+            directory:
+                Whether the path is a directory. A rule ending in '/' needs it.
         """
         out = decide(
             path=path,
@@ -230,7 +290,13 @@ class OffTrail(Rules):
             path: Path,
             directory: bool = False,
     ) -> bool:
-        """Whether the rule that decides a path is not an exclusion. See `decide`."""
+        # ai: review docstring
+        """
+        Whether `.offtrail` ignores a path.
+
+        The path is ignored if the rule that decides it does not start with '!'. A path that no rule
+        matches is not ignored. See `decide`.
+        """
         rule = self.decide(path, directory)
         out = (
             rule is not None
@@ -240,7 +306,8 @@ class OffTrail(Rules):
 
     @property
     def warnings(self) -> list[str]:
-        """Returns a warning for each line that does not parse."""
+        # ai: review docstring
+        """A warning for each line that does not parse."""
         project = self.project
         out = []
         for where, rule in self._numbered():

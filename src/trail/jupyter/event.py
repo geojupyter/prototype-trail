@@ -3,9 +3,12 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from trail.event import Event
+
+if TYPE_CHECKING:
+    from trail.jupyter.message import Message
 
 
 def intern(value: Any) -> Any:
@@ -27,10 +30,13 @@ def intern(value: Any) -> Any:
 
 @dataclass(kw_only=True, slots=True, repr=False)
 class JupyterEvent(Event):
-    """An event reported by a Jupyter server's event feed."""
+    # ai: review docstring
+    """An event from a Jupyter server."""
 
     # event classes keyed by their schema URI
     registry: ClassVar[dict[str, type[JupyterEvent]]] = {}
+    # whether every view sends this message
+    is_shared: ClassVar[bool] = True
     # fields exposed by default in event selection
     selectable: ClassVar[tuple[str, ...]] = ('verb',)
 
@@ -44,7 +50,16 @@ class JupyterEvent(Event):
     path: str = ''
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
-        """Register the subclass by schema and reject duplicate registrations."""
+        # ai: review docstring
+        """
+        Register the subclass by its schema.
+
+        A subclass without a schema string is not registered.
+
+        Raises:
+            TypeError:
+                A different event class has the same schema or name.
+        """
         schema = cls.schema
         if not isinstance(schema, str):
             schema = ''
@@ -73,20 +88,62 @@ class JupyterEvent(Event):
             cls.registry[schema] = cls
 
     def __post_init__(self) -> None:
-        """Normalize the event fields and intern keys in the feed payload."""
+        # ai: review docstring
+        """Normalize the ID and intern the keys of `data`."""
         Event.__post_init__(self)
         self.data = intern(self.data)
 
+    @classmethod
+    def from_message(
+            cls,
+            message: Message,
+            /,
+            **fields: object,
+    ) -> JupyterEvent:
+        # ai: review docstring
+        """
+        Build the event for a message whose map file was found.
+
+        Args:
+            message:
+                Message with `path` set. Its `asset` is None if the file is not tracked.
+            **fields:
+                Extra fields of the event. A subclass passes the fields it reads from the payload.
+        """
+        # a class without a schema of its own keeps the message's
+        if not isinstance(cls.schema, str):
+            fields['schema'] = message.schema
+        data = message.data
+        server = message.server.json.url
+        path = message.path
+        timestamp = message.timestamp
+        out = cls(data=data, server=server, path=path, timestamp=timestamp, **fields)
+        out.entry = message.asset
+        return out
+
     @property
     def verb(self) -> str:
-        """The action reported by the feed, or an empty string if omitted."""
+        # ai: review docstring
+        """The action in `data`, or an empty string if omitted."""
         out = self.data.get('verb', '')
         return out
 
+    @property
+    def is_local(self) -> bool | None:
+        # ai: review docstring
+        """Whether the reporting view made the change, or None if unknown."""
+        is_local = self.data.get('local')
+        if type(is_local) is not bool:
+            return None
+        return is_local
+
     def details(self) -> Iterator[tuple[str, object]]:
-        """Include the schema and the feed action when known."""
+        # ai: review docstring
+        """Include the schema and the action details when known."""
         yield from Event.details(self)
         if self.schema:
             yield 'schema', self.schema
         if self.verb:
             yield 'verb', self.verb
+        if self.is_local is not None:
+            yield 'local', self.is_local

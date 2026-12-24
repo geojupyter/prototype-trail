@@ -29,9 +29,12 @@ CLEAR = "clear"
 
 
 class Command(Node):
+    # ai: review docstring
     """
-    A command in the command bar. Each subclass with a `name` registers itself in `classes`, so a
-    new command needs only its class. Dispatch, `help` and completion read from `classes`.
+    A command in the command bar.
+
+    Each subclass with a `name` registers itself in `classes`. Dispatch, `help` and completion
+    read from `classes`. A new command needs only its class.
     """
 
     _parent: Commands
@@ -54,9 +57,16 @@ class Command(Node):
         raise NotImplementedError
 
     def submit(self, text: str) -> None:
+        # ai: review docstring
         """
-        Split the text after the command name like a shell would, then run the command with
-        it. Listings override this to read the text unsplit.
+        Split `text` as a shell would, then run the command with the arguments.
+
+        Listings override this to read the text unsplit. Unbalanced quotes print an error to the
+        feed, and the command does not run.
+
+        Args:
+            text:
+                The text after the command name.
         """
         try:
             arguments = shlex.split(text)
@@ -70,7 +80,8 @@ class Command(Node):
         document: Document,
         complete_event: CompleteEvent,
     ) -> Iterator[Completion]:
-        """Yields completions for the command's arguments. The default yields none."""
+        # ai: review docstring
+        """Yield completions for the command's arguments. The default yields none."""
         return iter(())
 
     def display(
@@ -78,24 +89,45 @@ class Command(Node):
         path: str | Path,
         directory: bool = False,
     ) -> str:
-        """Returns a path as the console shows it. Same as `Renderer.display`."""
+        # ai: review docstring
+        """
+        Return a path as the console shows it.
+
+        Same as `Renderer.display`.
+
+        Args:
+            path:
+                The path to show.
+            directory:
+                Whether to add a trailing slash.
+        """
         return self._renderer.display(path, directory)
 
     def word(self, document: Document) -> str:
-        """Returns the word before the cursor, which is the argument being completed."""
+        # ai: review docstring
+        """Return the word before the cursor, the argument being completed."""
         return document.get_word_before_cursor(WORD=True)
 
     def offer(self, word: str) -> Iterator[Completion]:
-        """Yields completions from the tracked paths instead of the filesystem."""
+        # ai: review docstring
+        """Yield completions from the tracked paths, not the filesystem."""
         for asset in self._trail.assets:
             display = self.display(asset.path, asset.is_directory)
             if display.startswith(word):
                 yield Completion(display, start_position=-len(word))
 
     def asset(self, token: str) -> Asset | None:
+        # ai: review docstring
         """
-        Returns the tracked asset an argument names, by id or by path. A leading `#` forces the
-        argument to be read as an id, even if a file has that name.
+        Return the tracked asset that an argument names.
+
+        Args:
+            token:
+                An id or a path. A leading `#` forces it to be read as an id, even if a file has
+                that name.
+
+        Returns:
+            The asset, or None if no tracked asset matches.
         """
         assets = self._trail.assets
         if token.startswith("#"):
@@ -112,10 +144,21 @@ class Command(Node):
         arguments: Sequence[str],
         tracked: bool = False,
     ) -> list[Path]:
+        # ai: review docstring
         """
-        Resolve a command's arguments against the project root. A token with glob characters is
-        matched against the filesystem. If `tracked` is True, it is matched against the tracked
-        paths, so a glob can name deleted files.
+        Resolve a command's arguments against the project root.
+
+        A token with glob characters is matched against the filesystem, or against the tracked
+        paths if `tracked` is True. A glob that matches nothing prints an error to the feed.
+
+        Args:
+            arguments:
+                Paths or glob patterns.
+            tracked:
+                Whether globs match the tracked paths. A glob can then name deleted files.
+
+        Returns:
+            The paths in argument order, each once.
         """
         selected: dict[Path, None] = {}
         for token in arguments:
@@ -142,9 +185,11 @@ class Command(Node):
         return list(selected)
 
     def tracked(self, pattern: Path) -> list[Path]:
+        # ai: review docstring
         """
-        Returns the tracked paths that match a glob. The glob is read the way `.ontrail` reads
-        one, so `*` does not cross a `/` and `**` does.
+        Return the tracked paths that match a glob, sorted.
+
+        The glob is read as `.ontrail` reads one. `*` does not cross a `/`, and `**` does.
         """
         spec = PathSpec.from_lines("gitignore", [self.absolute(pattern).as_posix()])
         out = sorted(
@@ -160,10 +205,20 @@ class Command(Node):
         command: str,
         subject: str,
     ) -> bool:
+        # ai: review docstring
         """
-        Returns True if a destructive command may go ahead. Without `-f`, it prints what would
-        be discarded and returns False. Any other argument prints the usage and returns False.
-        These are the only commands that remove anything from the log.
+        Whether a destructive command may go ahead.
+
+        Without `-f` or `--force`, print what would be discarded and return False. Any other
+        argument prints the usage and returns False.
+
+        Args:
+            arguments:
+                The command's arguments.
+            command:
+                The command as shown in the usage and the confirmation hint.
+            subject:
+                A description of what would be discarded, printed with the hint.
         """
         unexpected = [
             token
@@ -179,16 +234,20 @@ class Command(Node):
         return True
 
     def absolute(self, path: Path) -> Path:
-        """Returns the path resolved against the project root."""
+        # ai: review docstring
+        """Return the path resolved against the project root."""
         if not path.is_absolute():
             path = self._console.root / path
         return path.resolve()
 
 
 class Query[T: Selectable[Any], V](Select[T, V]):
+    # ai: review docstring
     """
-    The Select that listings use to parse their expressions. Path values are read against the
-    project root, so a path copied from a printed record can be pasted back as it is.
+    The Select that parses listing expressions.
+
+    Path values are read against the project root. A path copied from a printed record can be
+    pasted back as it is.
     """
 
     _parent: T
@@ -202,11 +261,18 @@ class Query[T: Selectable[Any], V](Select[T, V]):
         self.root = root
 
     def within(self, collection: T) -> Self:
-        """Returns a Query over another collection with the same root."""
+        # ai: review docstring
+        """Return a Query over another collection with the same root."""
         return type(self)(collection, self.root)
 
     def comparison(self, item: str) -> T:
-        """Select one term. Paths outside `data` are resolved against the project root."""
+        # ai: review docstring
+        """
+        Select the records that match one comparison.
+
+        Values of fields ending in `path` are resolved against the project root. Fields under
+        `data.` are left as typed.
+        """
         match = self.parse(item)
         field = match["field"]
         value = match["value"]
@@ -223,10 +289,13 @@ class Query[T: Selectable[Any], V](Select[T, V]):
 
 
 class Listing(Command):
+    # ai: review docstring
     """
-    A command that lists one of the Trail's collections. Records are printed the same way the feed
-    prints events. A subclass defines `collection`. `Query` parses the text after the
-    command name, so a listing accepts the same expressions as `events.select(...)`:
+    A command that lists one of the Trail's collections.
+
+    Records are printed the same way the feed prints events. A subclass defines `collection`.
+    `Query` parses the text after the command name. A listing accepts the same expressions as
+    `events.select(...)`:
 
         events                                    the last `default` records
         events :5    -5:    2:7                   a slice, counted the way Python counts
@@ -243,12 +312,14 @@ class Listing(Command):
 
     @property
     def collection(self) -> Assets | Dirs | Events:
-        """Returns the collection this command lists."""
+        # ai: review docstring
+        """The collection this command lists."""
         raise NotImplementedError
 
     @property
     def fields(self) -> tuple[str, ...]:
-        """Returns the fields offered as completions, read from the collection's record classes."""
+        # ai: review docstring
+        """The fields offered as completions, from the collection's record classes."""
         return attributes(self.collection.types)
 
     def complete(
@@ -256,7 +327,8 @@ class Listing(Command):
         document: Document,
         complete_event: CompleteEvent,
     ) -> Iterator[Completion]:
-        """Completes `clear` as the first word, and field names as `field=` terms."""
+        # ai: review docstring
+        """Complete `clear` as the first word, and field names as `field=` terms."""
         word = self.word(document)
         if "=" in word:
             return
@@ -273,9 +345,14 @@ class Listing(Command):
                 yield Completion(f"{name}=", start_position=-len(stem))
 
     def submit(self, text: str) -> None:
+        # ai: review docstring
         """
-        Print the records the expression selects, or clear the collection if the first word is
-        `clear`.
+        Print the selected records, or clear the collection.
+
+        Args:
+            text:
+                The text after the command name. A first word of `clear` clears the collection.
+                Any other text is a selection expression.
 
         > assets
         assets (1 of 1)
@@ -320,7 +397,8 @@ class Listing(Command):
             self._feed.extend(rows)
 
     def discard(self, arguments: Sequence[str]) -> None:
-        """Clear the listed collection. Requires `-f` to confirm."""
+        # ai: review docstring
+        """Clear the listed collection, once `-f` confirms it."""
         collection = self.collection
         total = len(collection)
         if not total:
@@ -334,7 +412,13 @@ class Listing(Command):
 
 
 class CommandCompleter(Completer):
-    """Completes the command name, then passes the rest of the line to that command's `complete`."""
+    # ai: review docstring
+    """
+    The completer of the command bar.
+
+    The first word completes to a command name. The rest of the line goes to that command's
+    `complete`.
+    """
 
     def __init__(self, console: Console) -> None:
         self.console = console

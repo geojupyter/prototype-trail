@@ -18,10 +18,18 @@ class Record(Protocol):
 
 
 def attributes(types: Sequence[type]) -> tuple[str, ...]:
+    # ai: review docstring
     """
-    Returns the names a record of these classes can be selected on, in the order the classes
-    define them. These are the dataclass fields, `cls`, and the properties a class names in
-    `selectable`.
+    Return the names a record of these classes can be selected on.
+
+    Returns:
+        Each name once, in this order:
+
+        - the dataclass fields whose names do not start with `_`
+        - `cls`
+        - the properties the classes name in `selectable`
+
+        Within a group, names keep the order the classes define them.
 
     >>> trail: Trail
     >>> attributes(trail.dirs.types)
@@ -65,9 +73,11 @@ class Collection[K, V: Record](Node):
 
     @property
     def types(self) -> Sequence[type[V]]:
+        # ai: review docstring
         """
-        Returns the classes of the records the collection can hold. A listing in the console
-        offers their fields as `field=` completions. See `attributes`.
+        The classes of the records the collection can hold.
+
+        A listing in the console offers their fields as `field=` completions. See `attributes`.
         """
         raise NotImplementedError
 

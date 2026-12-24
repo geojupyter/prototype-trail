@@ -48,7 +48,7 @@ NOTES: Final = dedent(
     side by side all have to hold, 'or' takes either side, and a slice cuts what the terms
     before it left, so 'events (path=a.csv or path=b.csv) -5:' is the last five
     records of either file
-    'feed cls=WatchdogEvent or cls=DirectoryAccessEvent' filters new live output with the same
+    'feed cls=ViewportV1Event or cls=LayerV1Event' filters new live output with the same
     selection syntax; each 'feed' replaces the filter, and 'feed' alone shows all events
     slices count the whole event log; changing the filter does not replay earlier events
     every listing takes 'clear': 'assets clear -f' untracks what it lists and
@@ -64,14 +64,18 @@ HELP_WIDTH: Final = 20
 
 
 class RulesCommand(Command):
+    # ai: review docstring
     """
-    Base of `ontrail` and `offtrail`. Alone, the command lists the rules of its file, each with its
-    kind and the Dir it belongs to, then any warnings about them. Paths change tracked assets.
+    The base of `ontrail` and `offtrail`.
+
+    Without arguments, the command lists the rules of its file, then any warnings about them.
+    Each rule is shown with its kind and the Dir it belongs to. Paths change tracked assets.
     """
 
     @property
     def rules(self) -> Rules:
-        """Returns the rules the command lists."""
+        # ai: review docstring
+        """The rules the command lists."""
         raise NotImplementedError
 
     def complete(
@@ -92,7 +96,8 @@ class RulesCommand(Command):
         raise NotImplementedError
 
     def __call__(self, arguments: Sequence[str]) -> None:
-        """List rules with no arguments. Paths or patterns change tracked assets."""
+        # ai: review docstring
+        """List the rules, or change tracked assets if given paths or patterns."""
         if not arguments:
             self.show()
             return
@@ -142,10 +147,12 @@ class RulesCommand(Command):
 
 
 class OnTrailCommand(RulesCommand):
+    # ai: review docstring
     """
-    List the rules of `.ontrail`, or track paths now. `ontrail` alone lists each rule with its
-    kind and the Dir it belongs to, then any warnings about them. Paths and patterns are tracked
-    immediately without editing `.ontrail`.
+    The command that lists `.ontrail` rules or tracks paths.
+
+    `ontrail` alone lists each rule with its kind and the Dir it belongs to, then any warnings
+    about them. Paths and patterns are tracked immediately without editing `.ontrail`.
 
     > ontrail
       ./          root                        ./
@@ -159,11 +166,17 @@ class OnTrailCommand(RulesCommand):
 
     @property
     def rules(self) -> OnTrail:
-        """Returns the Trail's `.ontrail`."""
+        # ai: review docstring
+        """The Trail's `.ontrail`."""
         return self._trail.ontrail
 
     def call(self, arguments: Sequence[str]) -> None:
-        """Track each path, skipping the ones already tracked. Errors are printed to the feed."""
+        # ai: review docstring
+        """
+        Track each path, skipping the ones already tracked.
+
+        Errors are printed to the feed.
+        """
         trail = self._trail
         for path in self.paths(arguments):
             if path in trail.assets:
@@ -176,7 +189,8 @@ class OnTrailCommand(RulesCommand):
 
     @cached_property
     def path_completer(self) -> PathCompleter:
-        """Returns a path completer that reads relative paths from the project root."""
+        # ai: review docstring
+        """A path completer that reads relative paths from the project root."""
         return PathCompleter(
             expanduser=True,
             get_paths=lambda: [str(self._console.root)],
@@ -187,9 +201,12 @@ class OnTrailCommand(RulesCommand):
         document: Document,
         complete_event: CompleteEvent,
     ) -> Iterator[Completion]:
+        # ai: review docstring
         """
-        Completes the word under the cursor as a path. Only that word is passed to the path
-        completer, so the command name is not read as part of the path.
+        Complete the word before the cursor as a path.
+
+        Only that word is passed to the path completer. The command name is not read as part of the
+        path.
         """
         word = self.word(document)
         yield from self.path_completer.get_completions(
@@ -199,9 +216,12 @@ class OnTrailCommand(RulesCommand):
 
 
 class OffTrailCommand(RulesCommand):
+    # ai: review docstring
     """
-    List the rules of `.offtrail`, or stop tracking paths. `.offtrail` excludes paths from automatic
-    tracking before `.ontrail`. Paths and patterns are removed from tracking without editing `.offtrail`.
+    The command that lists `.offtrail` rules or stops tracking paths.
+
+    `.offtrail` excludes paths from automatic tracking before `.ontrail`. Paths and patterns are
+    removed from tracking without editing `.offtrail`.
     """
 
     name = "offtrail"
@@ -210,7 +230,8 @@ class OffTrailCommand(RulesCommand):
 
     @property
     def rules(self) -> OffTrail:
-        """Returns the Trail's `.offtrail`."""
+        # ai: review docstring
+        """The Trail's `.offtrail`."""
         return self._trail.offtrail
 
     def call(self, arguments: Sequence[str]) -> None:
@@ -227,13 +248,15 @@ class OffTrailCommand(RulesCommand):
         document: Document,
         complete_event: CompleteEvent,
     ) -> Iterator[Completion]:
-        """Completes only tracked paths, since only those can be untracked."""
+        # ai: review docstring
+        """Complete only tracked paths, since only those can be untracked."""
         word = self.word(document)
         yield from self.offer(word)
 
 
 class AssetsCommand(Listing):
-    """List the tracked assets, files and directories alike."""
+    # ai: review docstring
+    """The command that lists the tracked assets, files and directories alike."""
 
     name = "assets"
     usage = "assets [EXPRESSION]"
@@ -241,26 +264,24 @@ class AssetsCommand(Listing):
 
     @property
     def collection(self) -> Assets:
-        """Returns the Trail's assets."""
+        # ai: review docstring
+        """The Trail's assets."""
         return self._trail.assets
 
 
 class DirsCommand(Listing):
+    # ai: review docstring
     """
-    List the directories `.ontrail` names. A Dir exists as long as a rule names it. `dirs clear` is
-    refused. `ontrail remove` removes a Dir.
+    The command that lists the directories `.ontrail` names.
+
+    A Dir exists as long as a rule names it. `dirs clear` is refused. To remove a Dir, remove its
+    rule from `.ontrail`.
 
     > dirs
     dirs (2 of 2)
     0. Dir
         id: 04e15251538241309989553fb4672653
-        path: .
-        root: True
-    1. Dir
-        id: 3a654b91eb2047b3a2718d7f1d6a03e1
-        path: data
-        root: False
-        scopes: ./*.png
+        ...
     """
 
     name = "dirs"
@@ -269,7 +290,8 @@ class DirsCommand(Listing):
 
     @property
     def collection(self) -> Dirs:
-        """Returns the Trail's Dirs."""
+        # ai: review docstring
+        """The Trail's Dirs."""
         return self._trail.dirs
 
     def discard(self, arguments: Sequence[str]) -> None:
@@ -279,10 +301,13 @@ class DirsCommand(Listing):
 
 
 class EventsCommand(Listing):
+    # ai: review docstring
     """
-    List the recorded events. `events clear` discards the log. Tracked assets stay tracked for the
-    rest of this session. The next session starts with only the assets `.ontrail` takes, since
-    the log that recorded the others is gone.
+    The command that lists the recorded events.
+
+    `events clear -f` discards the log. Tracked assets stay tracked for the rest of this session.
+    The next session starts with only the assets `.ontrail` takes, since the log that recorded
+    the others is gone.
     """
 
     name = "events"
@@ -327,9 +352,12 @@ class FeedCommand(Command):
 
 
 class ClearCommand(Command):
+    # ai: review docstring
     """
-    Clear the whole project record. Same as `assets clear` then `events clear`. Without `-f`, it
-    prints what would be cleared and does nothing. `.ontrail` is not changed.
+    The command that clears the whole project record.
+
+    It is the same as `assets clear -f` then `events clear -f`. Without `-f`, it prints what
+    would be cleared and does nothing. `.ontrail` is not changed.
     """
 
     name = "clear"
@@ -352,34 +380,13 @@ class ClearCommand(Command):
         self._feed.info(f"clear: cleared assets {assets}, events {events}")
 
 
-class TriageCommand(Command):
-    name = 'triage'
-    usage = 'triage'
-    summary = 'review pending events; accept or delete them'
-
-    def __call__(self, arguments: Sequence[str]) -> None:
-        if arguments:
-            self._feed.error(f'usage: {self.usage}')
-            return
-        console = self._console
-        console.application.create_background_task(console.triage())
-
-
-class CheckCommand(Command):
-    name = 'check'
-    usage = 'check'
-    summary = 'check pending events in one list; accept or delete them'
-
-    def __call__(self, arguments: Sequence[str]) -> None:
-        if arguments:
-            self._feed.error(f'usage: {self.usage}')
-            return
-        console = self._console
-        console.application.create_background_task(console.triage(check=True))
-
-
 class HelpCommand(Command):
-    """Print the commands, the key bindings in `KEYS`, and the notes in `NOTES`."""
+    # ai: review docstring
+    """
+    The command that prints the commands, key bindings and notes.
+
+    The bindings are in `KEYS` and the notes in `NOTES`.
+    """
 
     name = "help"
     usage = "help"
@@ -418,12 +425,15 @@ class HelpCommand(Command):
 
 
 class RestartCommand(Command):
+    # ai: review docstring
     """
-    Reopen the project in a new interpreter with the same command line. Edits to the console's
-    source take effect only after a restart, since a running session keeps the classes it imported.
+    The command that reopens the project in a new interpreter.
+
+    The new process runs the same command line. Edits to the console's source take effect only
+    after a restart, since a running session keeps the classes it imported.
 
     A session saved to PATH/.trail comes back with everything it recorded, except its command
-    history. With `--nodir`, nothing is on disk. The log is lost, so the restart needs `-f`.
+    history. With `--nodir`, nothing is on disk. A restart then loses the log and needs `-f`.
     """
 
     name = "restart"
@@ -449,7 +459,12 @@ class RestartCommand(Command):
 
 
 class QuitCommand(Command):
-    """Exit the session. `main` then prints how many events were recorded."""
+    # ai: review docstring
+    """
+    The command that exits the session.
+
+    `main` then prints how many events were recorded.
+    """
 
     name = "quit"
     aliases = ("exit",)
@@ -461,16 +476,20 @@ class QuitCommand(Command):
 
 
 class Commands(Node):
+    # ai: review docstring
     """
-    The commands of one Console, built from every Command subclass in `Command.classes`. Defined
-    in this module; importing Commands registers every command class.
+    The commands of one Console.
+
+    They are built from every Command subclass in `Command.classes`. Commands is defined in the
+    same module as the command classes. Importing it registers them all.
     """
 
     _parent: Console
 
     @cached_property
     def data(self) -> dict[str, Command]:
-        """Returns each command name and alias mapped to its Command instance."""
+        # ai: review docstring
+        """Each command name and alias, mapped to its Command instance."""
         out: dict[str, Command] = {}
         for command_type in Command.classes.values():
             command = command_type(self)
@@ -481,7 +500,8 @@ class Commands(Node):
 
     @property
     def listed(self) -> list[Command]:
-        """Returns each command once, in definition order, even if it has aliases."""
+        # ai: review docstring
+        """Each command once, in definition order, even if it has aliases."""
         return list(dict.fromkeys(self.data.values()))
 
     def __getitem__(self, key: str) -> Command:
@@ -497,8 +517,9 @@ class Commands(Node):
         return f"{type(self).__name__} ({', '.join(self.data)})"
 
     def matching(self, name: str) -> list[str]:
+        # ai: review docstring
         """
-        Returns the sorted command names that start with `name`.
+        Return the sorted command names that start with `name`.
 
         >>> self.matching('e')
         ['events', 'exit']
@@ -511,9 +532,12 @@ class Commands(Node):
         return out
 
     def find(self, name: str) -> Command | None:
+        # ai: review docstring
         """
-        Returns the command with this exact name, or the only command it is a prefix of.
-        Returns None otherwise.
+        Return the command named `name`, or the only one that `name` is a prefix of.
+
+        Returns:
+            The command, or None if no single command matches.
         """
         command = self.data.get(name)
         if command is not None:
@@ -527,7 +551,8 @@ class Commands(Node):
         return None
 
     def resolve(self, name: str) -> Command | None:
-        """Like `find`, but prints an error to the feed when no single command matches."""
+        # ai: review docstring
+        """Like `find`, but print an error to the feed if no single command matches."""
         command = self.find(name)
         if command is not None:
             return command

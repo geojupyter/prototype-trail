@@ -7,9 +7,11 @@ from trail import fmt
 
 
 class Detailed:
+    # ai: review docstring
     """
-    A record that describes itself as (name, value) pairs. `details` yields them. The repr and
-    the console feed are built from them.
+    A record that describes itself as (name, value) pairs.
+
+    `details` yields them. The repr and the console feed are built from them.
     """
 
     # no __dict__ for slotted dataclasses that inherit this
@@ -18,7 +20,8 @@ class Detailed:
     layout: ClassVar[str] = 'block'
 
     def details(self) -> Iterator[tuple[str, object]]:
-        """Yields the name and value of each field the record shows."""
+        # ai: review docstring
+        """Yield the name and value of each field the record shows."""
         raise NotImplementedError
 
     def __repr__(self) -> str:

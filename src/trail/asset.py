@@ -23,6 +23,7 @@ EVERYTHING: Final = r'.*'
 
 @dataclass(kw_only=True, eq=False, repr=False)
 class Asset(Entry):
+    # ai: review docstring
     """
     A file tracked by a Trail.
 
@@ -31,8 +32,7 @@ class Asset(Entry):
     Asset
         id: 9d167ab8f5f64f3f8ac72f3132c70ad1
         path: /tmp/tmpp_bl05lq/new.csv
-        st_size: 17 B
-        st_mtime: 2026-10-02 23:39:37
+        ...
     """
     selectable: ClassVar[tuple[str, ...]] = (
         *Entry.selectable,
@@ -46,9 +46,12 @@ class Asset(Entry):
         _parent: Assets = field(init=False, repr=False)
 
     def details(self) -> Iterator[tuple[str, object]]:
+        # ai: review docstring
         """
-        Yields the fields a repr shows. Size and mtime are read from the filesystem. A directory
-        asset also shows how many files it holds.
+        Yield the fields a repr shows.
+
+        Size and mtime are read from the filesystem. A directory asset also shows how many files it
+        holds.
         """
         yield from super().details()
         # stat'd on access rather than stored, so a resource that has gone says so rather than
@@ -72,15 +75,21 @@ class Asset(Entry):
             path: PathLike,
             trail: Trail | None = None,
     ) -> Asset:
+        # ai: review docstring
         """
-        Returns a new asset for an existing file or directory. It is not added to
-        `trail.assets`.
+        Return a new asset for an existing file or directory.
+
+        The asset is not added to `trail.assets`.
+
         - A class whose `is_directory` matches the path makes it as itself.
         - `Asset.from_path` makes a DirAsset for a directory.
-        - `DirAsset.from_path` raises ValueError for a file.
 
-        Raises ValueError for Trail metadata, and for paths that are not regular files or
-        directories.
+        Raises:
+            FileNotFoundError:
+                The path does not exist.
+            ValueError:
+                The path is Trail metadata of `trail`, is not a regular file or directory, or is a
+                file and `cls` makes directory assets.
 
         >>> trail: Trail
         >>> project: Path
@@ -88,9 +97,7 @@ class Asset(Entry):
         DirAsset
             id: 4e260dc608f64dbca950835a8981ca5d
             path: /tmp/tmpp_bl05lq/cube.zarr
-            files: 1
-            st_size: 2 B
-            st_mtime: 2026-10-02 23:39:37
+            ...
         """
         path = Path(path).expanduser().resolve()
         metadata = path.stat()
@@ -121,10 +128,17 @@ class Asset(Entry):
 
     @property
     def fingerprint(self) -> tuple[int, int, float]:
+        # ai: review docstring
         """
-        The file count, the total size in bytes, and the newest mtime. A file counts itself. A
-        directory asset counts every file inside it, at any depth. It is computed on access, not on
-        every event.
+        The file count, the total size in bytes and the newest mtime.
+
+        A file counts itself. A directory asset counts every file inside it, at any depth. Its
+        newest mtime also covers the directory and its subfolders. Symlinks inside it are skipped.
+        The value is computed on access, not on every event.
+
+        Raises:
+            OSError:
+                The asset cannot be read, for example because it is gone.
 
         >>> self.fingerprint
         (1, 17, 1791009577.8193233)
@@ -150,6 +164,8 @@ class Asset(Entry):
                         size += stat.st_size
         return count, size, newest
 
+    # No: fingerprint is not intuititive enoguh of a name. Let's use stat() instead.
+
     @property
     def st_size(self) -> int:
         """Size of the asset, in bytes. A directory asset sums the files inside it."""
@@ -157,16 +173,36 @@ class Asset(Entry):
 
     @property
     def st_mtime(self) -> float:
+        # ai: review docstring
         """
-        Modification time in seconds since the epoch. A directory asset takes the newest file inside
-        it.
+        Modification time in seconds since the epoch.
+
+        A directory asset takes the newest mtime among itself and the files and folders inside it.
         """
         return self.fingerprint[2]
 
+    def _unregister(self) -> None:
+        # ai: review docstring
+        """Log the asset's open file session or dirasset access, then remove it."""
+        collection = self._parent
+        if (
+            collection is not None
+            and collection.id2entry.get(self.id) is self
+        ):
+            self._trail.watchdog.session.flush(self)
+        super()._unregister()
+
     def move(self, destination: PathLike) -> Self:
+        # ai: review docstring
         """
-        Repoint a tracked asset at `destination`. It keeps its ID and its position in the
-        collection.
+        Repoint a tracked asset at `destination`.
+
+        The asset keeps its ID and its position in the collection. Another asset at `destination` is
+        removed from the collection.
+
+        Raises:
+            ValueError:
+                `destination` is Trail metadata.
         """
         collection = self._parent
         path = (
@@ -194,10 +230,13 @@ class Asset(Entry):
 
 @dataclass(kw_only=True, eq=False, repr=False)
 class DirAsset(Asset):
+    # ai: review docstring
     """
-    A directory tracked as one dataset, such as a zarr store, a file geodatabase or a Sentinel
-    product. Its contents are never walked. Files inside it whose names match `children` are part of
-    it. Their events are counted into its access.
+    A directory tracked as one dataset.
+
+    Examples are a zarr store, a file geodatabase and a Sentinel product. Scans never walk its
+    contents. Files inside it whose names match `children` are part of it. Their events are
+    counted into its access.
     """
     # the names of the files that are part of a dirasset, by the dirasset's suffix. A name is
     # matched whole, ignoring case. Anything else inside, such as a temporary or lock file, is not
@@ -229,13 +268,25 @@ class DirAsset(Asset):
         return out
 
     def _register(self) -> Self:
-        """Hold the dirasset in its collection, and take its root's inode. Nothing is logged."""
+        # ai: review docstring
+        """
+        Hold the dirasset in its collection and take its root's inode.
+
+        The registration is not logged.
+        """
         super()._register()
         self._take_inode()
         return self
 
     def move(self, destination: PathLike) -> Self:
-        """Repoint the dirasset at `destination`, keeping its ID, and take its root's inode."""
+        # ai: review docstring
+        """
+        Repoint the dirasset at `destination`, keeping its ID, and take its root's inode.
+
+        Raises:
+            ValueError:
+                `destination` is Trail metadata.
+        """
         super().move(destination)
         self._take_inode()
         return self
@@ -251,9 +302,12 @@ class DirAsset(Asset):
 
     @property
     def children(self) -> str:
+        # ai: review docstring
         """
-        The pattern that matches the names of files in the dirasset. A directory tracked with
-        `ontrail DIR` holds everything in it.
+        The pattern that matches the names of files in the dirasset.
+
+        A directory whose suffix is not in `suffix2children`, such as one tracked with
+        `ontrail DIR`, holds everything in it.
 
         >>> self.children
         '\\d+(?:\\.\\d+)*|zarr\\.json|\\.z(?:array|attrs|group|metadata)'
@@ -263,35 +317,34 @@ class DirAsset(Asset):
 
     @property
     def access(self) -> Access | None:
+        # ai: review docstring
         """
-        The open access of the dirasset. An empty one is made if none is open. An empty access is
-        never logged. None while the session is not started. A closed access stops changing. Read
-        this again to get the current one.
+        The open access of the dirasset, or None while the session is not started.
+
+        An empty one is made if none is open. An empty access is never logged. A closed access stops
+        changing. Read this again to get the current one.
         """
         session = self._trail.watchdog.session
         if not session:
             return None
         return session.accesses[self.id]
 
-    def _unregister(self) -> None:
-        """Log the dirasset's open access, then remove it from the collection."""
-        collection = self._parent
-        if (
-            collection is not None
-            and collection.id2entry.get(self.id) is self
-        ):
-            self._trail.watchdog.session.flush(self)
-        super()._unregister()
-
 
 def walk(
         walks: Mapping[Path, bool],
         descends: Callable[[Path], bool],
 ) -> Iterator[Path]:
+    # ai: review docstring
     """
-    Yields the files in each directory of `walks`, and in its subfolders if it maps to True. A
-    subfolder is entered only if `descends` allows it. A dirasset is yielded as a candidate and
-    never entered. Symlinks are skipped.
+    Yield the files in each directory of `walks`.
+
+    A dirasset is yielded as a candidate and never entered. Symlinks are skipped.
+
+    Args:
+        walks:
+            Maps each directory to whether its subfolders are walked too.
+        descends:
+            Says whether a subfolder may be entered.
     """
     # shallowest first, so a directory inside one walked recursively is walked once, as part
     # of it
@@ -342,6 +395,7 @@ def walk(
 
 
 class Assets(EntryCollection[Asset]):
+    # ai: review docstring
     """
     A collection of Asset objects tracked by a Trail, in the order they were tracked.
 
@@ -350,25 +404,33 @@ class Assets(EntryCollection[Asset]):
     Assets (2)
         0. Asset
             id: 9d167ab8f5f64f3f8ac72f3132c70ad1
-            path: /tmp/tmpp_bl05lq/new.csv
-            st_size: 17 B
-            st_mtime: 2026-10-02 23:39:37
-        1. Asset
-            id: 89260b75049b422699ac39efed9d28a9
-            path: /tmp/tmpp_bl05lq/data/a.png
-            st_size: 3 B
-            st_mtime: 2026-10-02 23:39:37
+            ...
     """
 
     entry_type = Asset
 
     def add(self, requested: Mapping[Path, str | None]) -> list[Asset]:
+        # ai: review docstring
         """
-        Track each path and record the rule of `.ontrail` that took it, or None. Returns the
-        assets in the order requested. Refuses Trail metadata, a directory that holds the Trail's
-        own directory, and a file that is part of a dirasset. The watchdog's session is reconciled
-        after anything new is tracked, so a new dirasset is watched and its root is handed to the
+        Track each path as an asset.
+
+        A path that is already tracked keeps its asset. After anything new is tracked, the
+        watchdog's session is reconciled. This watches a new dirasset and hands its root to the
         handler.
+
+        Args:
+            requested:
+                Maps each path to the `.ontrail` rule that took it, or None.
+
+        Returns:
+            The assets, in the order of `requested`.
+
+        Raises:
+            ValueError:
+                A path is Trail metadata, holds the Trail's own directory or is part of a dirasset.
+                Also a new path that is not a regular file or directory.
+            FileNotFoundError:
+                A new path does not exist.
         """
         from trail.event import AddAssetEvent
 
@@ -408,10 +470,12 @@ class Assets(EntryCollection[Asset]):
         return tracked
 
     def _absorb(self, dirasset: DirAsset) -> None:
+        # ai: review docstring
         """
-        Untrack the tracked assets inside a directory that is about to be tracked whole, if their
-        names match its children. They become part of the directory. A warning says how many, such
-        as "tracking table whole untracks 1 asset inside it".
+        Untrack the assets inside a directory that is about to be tracked whole.
+
+        Only assets whose names match its children are untracked. They become part of the directory.
+        A warning says how many, such as "tracking table whole untracks 1 asset inside it".
         """
         root = dirasset.path
         pattern = re.compile(dirasset.children, re.IGNORECASE)
@@ -432,9 +496,12 @@ class Assets(EntryCollection[Asset]):
         self._trail.offtrail(*inside)
 
     def clear(self) -> None:
+        # ai: review docstring
         """
-        Untrack everything the collection holds. The removals are recorded like any other, so a
-        replay of the log does not bring the assets back.
+        Untrack everything the collection holds.
+
+        The removals are recorded like any other. A replay of the log does not bring the assets
+        back.
         """
         paths = tuple(
             asset.path
@@ -445,19 +512,26 @@ class Assets(EntryCollection[Asset]):
         self._trail.offtrail(*paths)
 
     def scan(self, *paths: PathLike) -> tuple[Asset, ...]:
+        # ai: review docstring
         """
-        Track files that `.ontrail` takes and the Trail does not track yet. A file in `paths` is
-        checked alone. A directory in `paths` is walked. With no paths, every Dir is walked. A
-        recursive Dir is walked at any depth. Any other Dir is walked for its own files only.
-        Returns the assets newly tracked.
+        Track the files that `.ontrail` takes and the Trail does not track yet.
+
+        A recursive Dir is walked at any depth. Any other Dir is walked for its own files only.
+
+        Args:
+            *paths:
+                A file or dirasset is checked alone. Any other directory is walked. A symlink is
+                skipped. With no paths, every Dir is walked.
+
+        Returns:
+            The assets newly tracked.
 
         >>> project: Path
         >>> self.scan(project / 'later.csv')
         (Asset
             id: 9290baf4fb794a31a94122068108c497
             path: /tmp/tmpp_bl05lq/later.csv
-            st_size: 2 B
-            st_mtime: 2026-10-02 23:39:37,)
+            ...
         """
         trail = self._trail
         dirs = trail.dirs
@@ -496,9 +570,13 @@ class Assets(EntryCollection[Asset]):
         return out
 
     def _reach(self, path: Path) -> dict[Path, bool]:
+        # ai: review docstring
         """
-        Returns the directories a scan of `path` walks, each mapped to whether the walk is
-        recursive. It is recursive if a recursive Dir covers the path.
+        Return the directories a scan of `path` walks.
+
+        Returns:
+            Maps each directory to whether its walk is recursive. The walk of `path` is recursive if
+            a recursive Dir covers it. The Dirs below `path` are included.
 
         >>> project: Path
         >>> self._reach(project / 'data')
@@ -521,10 +599,12 @@ class Assets(EntryCollection[Asset]):
         return {path: recursive} | below
 
     def holder(self, path: Path) -> Path | None:
+        # ai: review docstring
         """
-        Returns the root of the dirasset that contains the path, or None. The nearest dirasset above
-        the path contains it if the path's name matches the dirasset's children. A directory with a
-        dirasset suffix counts even if it is not tracked.
+        Return the root of the dirasset that contains `path`, or None.
+
+        Only the nearest dirasset above the path is checked. It contains the path if the path's name
+        matches its children. A directory with a dirasset suffix counts even if it is not tracked.
 
         >>> project: Path
         >>> self.holder(project / 'raw.zarr' / '0.0')
@@ -546,6 +626,11 @@ class Assets(EntryCollection[Asset]):
         return None
 
     def is_child(self, path: Path) -> bool:
-        """Whether the path is part of a dirasset. `holder` returns that dirasset's root."""
+        # ai: review docstring
+        """
+        Whether the path is part of a dirasset.
+
+        `holder` returns that dirasset's root.
+        """
         out = self.holder(path) is not None
         return out

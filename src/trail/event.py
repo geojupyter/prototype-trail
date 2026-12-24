@@ -32,12 +32,15 @@ OPS: Final = ("opened", "created", "modified", "moved", "deleted")
 
 
 class Get:
+    # ai: review docstring
     """
     Attribute access that does not raise.
 
-    event.path -> raises AttributeError
-    getattr(event, 'path', None) -> returns None, but verbose and string literal
-    event.get.path -> returns None, but concise and attribute access
+    For an event that has no `path`:
+
+    - `event.path` raises AttributeError.
+    - `getattr(event, 'path', None)` returns None, but is verbose and takes a string literal.
+    - `event.get.path` returns None, with concise attribute access.
     """
     __slots__ = ("_parent",)
 
@@ -45,8 +48,9 @@ class Get:
         self._parent = parent
 
     def __getattr__(self, name: str) -> object | None:
+        # ai: review docstring
         """
-        Returns the event's attribute, or None if the event has no such field.
+        Return the event's attribute, or None if the event has no such field.
 
         >>> trail: Trail
         >>> trail.events.select[2].get.rule
@@ -71,7 +75,8 @@ class Event(Detailed):
         self.id = normalize_id(self.id)
 
     def details(self) -> Iterator[tuple[str, object]]:
-        """Yields the fields a repr shows. Every datetime is shown as a clock time."""
+        # ai: review docstring
+        """Yield the fields a repr shows. Every datetime is shown as a clock time."""
         for event_field in fields(self):
             if not event_field.repr:
                 continue
@@ -97,7 +102,13 @@ class Event(Detailed):
         *,
         replay: bool = False,
     ) -> Entry | None:
-        """Append the event unless replaying and return its asset or directory."""
+        # ai: review docstring
+        """
+        Append the event unless replaying, and return its entry.
+
+        Returns:
+            The asset or Dir of the event, or None if it has no entry.
+        """
         if not replay:
             trail.events.append(self)
         return self.entry
@@ -129,9 +140,24 @@ class Event(Detailed):
             resolved_entry: Entry | None = None,
             **record,
     ) -> Event:
+        # ai: review docstring
         """
-        Rebuild an event from one record of the log. The entry it names is `resolved_entry` if
-        given, otherwise the asset or the Dir with the record's entry id.
+        Rebuild an event from one record of the log.
+
+        Args:
+            trail:
+                The Trail the log belongs to.
+            resolved_entry:
+                The entry the record names. With None, it is looked up among the assets and Dirs by
+                the record's entry id.
+            **record:
+                The fields of the record, as `to_record` writes them.
+
+        Raises:
+            ValueError:
+                The record's event class is unknown, or `resolved_entry` has another id.
+            KeyError:
+                No asset or Dir has the record's entry id.
         """
         name = record["cls"]
         if name != cls.__name__:
@@ -166,9 +192,12 @@ class Event(Detailed):
         return event
 
     def to_record(self) -> dict:
+        # ai: review docstring
         """
-        Returns the event as one record of the log. The entry is held by its id, and every
-        datetime in ISO format. The entry type allows replay after its registration is deleted.
+        Return the event as one record of the log.
+
+        The entry is held by its id, and every datetime in ISO format. The entry's type lets a
+        replay rebuild the entry after it was removed.
         """
         out = {}
         for event_field in fields(self):
@@ -190,21 +219,20 @@ class Event(Detailed):
 
 @dataclass(kw_only=True, slots=True, repr=False)
 class AddAssetEvent(Event):
+    # ai: review docstring
     """
-    A resource being tracked. The size and mtime recorded here are the baseline for later comparison
-    with the filesystem. They are sampled once and not refreshed on replay. `rule` is the line of
-    `.ontrail` that took the resource, or None if it was tracked explicitly.
+    A resource being tracked.
+
+    The size and mtime recorded here are the baseline for later comparison with the filesystem.
+    They are sampled once and not refreshed on replay. `rule` is the line of `.ontrail` that took
+    the resource, or None if it was tracked explicitly.
 
     >>> trail: Trail
     >>> trail.events.select[2:3]
     Events (1)
         0. AddAssetEvent
             id: f9b785f599e641ad8781eb615898eeef
-            timestamp: 02:48:26.945
-            path: /tmp/tmpp_bl05lq/new.csv
-            rule: *.csv
-            st_size: 17 B
-            st_mtime: 2026-10-06 19:48:26
+            ...
     """
 
     path: str
@@ -220,9 +248,18 @@ class AddAssetEvent(Event):
         *,
         replay: bool = False,
     ) -> Asset:
+        # ai: review docstring
         """
-        Track the asset at `path` and return it. Unless this is a replay, its size and
-        mtime are recorded as the baseline. The path leaves `trail.entries.untracked`.
+        Track the asset at `path` and return it.
+
+        Unless this is a replay, its size and mtime are recorded as the baseline. The path leaves
+        `trail.entries.untracked`.
+
+        Raises:
+            FileNotFoundError:
+                The path is not tracked yet and does not exist.
+            ValueError:
+                The path is Trail metadata, or is not a regular file or directory.
         """
         if replay:
             asset = self.entry
@@ -240,10 +277,12 @@ class AddAssetEvent(Event):
         return asset
 
     def _stat(self, asset: Asset) -> None:
+        # ai: review docstring
         """
-        Record the size and mtime of the asset. A directory asset records the totals of its
-        fingerprint. A resource that vanished before it was tracked records neither, and tracking
-        does not fail.
+        Record the size and mtime of the asset.
+
+        A directory asset records the totals of its fingerprint. A resource that vanished before it
+        was tracked records neither, and tracking does not fail.
         """
         try:
             _, size, mtime = asset.fingerprint
@@ -254,18 +293,51 @@ class AddAssetEvent(Event):
 
 
 @dataclass(kw_only=True, slots=True, repr=False)
-class RemoveAssetEvent(Event):
+class InitTrailEvent(Event):
+    # ai: review docstring
     """
-    An asset being untracked. Its path is added to `trail.entries.untracked`, so `.ontrail` does
-    not take it again.
+    The start of a project.
+
+    It is logged once, when Trail first writes the project's `.trail`, before the first scan. It
+    holds the rules the project started with, without comments. It has no entry, and a replay
+    changes nothing.
+
+    - `trail_id` is the Trail's id, which `project.json` also holds.
+    - `root` is the project directory.
+    - `ontrail` and `offtrail` are the lines of `.ontrail` and `.offtrail`.
+    """
+
+    trail_id: str
+    root: str
+    ontrail: list[str] = field(default_factory=list)
+    offtrail: list[str] = field(default_factory=list)
+
+    def apply(
+        self,
+        trail: Trail,
+        *,
+        replay: bool = False,
+    ) -> None:
+        # ai: review docstring
+        """Log project initialization once. Replaying it has no side effects."""
+        if not replay:
+            trail.events.append(self)
+
+
+@dataclass(kw_only=True, slots=True, repr=False)
+class RemoveAssetEvent(Event):
+    # ai: review docstring
+    """
+    An asset being untracked.
+
+    Its path is added to `trail.entries.untracked`. `.ontrail` does not take it again.
 
     >>> trail: Trail
     >>> trail.events.select[-1:]
     Events (1)
         0. RemoveAssetEvent
             id: 730d5f59b035476e85cc1848e9b0f984
-            timestamp: 06:39:38.089
-            path: /tmp/tmpp_bl05lq/later.csv
+            ...
     """
 
     path: str
@@ -277,9 +349,12 @@ class RemoveAssetEvent(Event):
         *,
         replay: bool = False,
     ) -> Asset | None:
+        # ai: review docstring
         """
-        Untrack the asset at `path` and return it. Returns None if nothing is tracked
-        there.
+        Untrack the asset at `path` and return it.
+
+        Returns:
+            The asset, or None if nothing is tracked there.
         """
         if replay:
             asset = self.entry
@@ -295,18 +370,19 @@ class RemoveAssetEvent(Event):
 
 @dataclass(kw_only=True, slots=True, repr=False)
 class AddDirEvent(Event):
+    # ai: review docstring
     """
-    A directory becoming a Dir, since a rule of `.ontrail` names it. `rule` is the first rule
-    that names it. The Dir's root and scopes are not logged, since `.ontrail` holds them.
+    A directory becoming a Dir, since a rule of `.ontrail` names it.
+
+    `rule` is the first rule that names it. The Dir's root and scopes are not logged, since
+    `.ontrail` holds them.
 
     >>> trail: Trail
     >>> trail.events.select[:1]
     Events (1)
         0. AddDirEvent
             id: 8e6ec01dffaa4fb9871f91f882164169
-            timestamp: 02:48:26.945
-            path: /tmp/tmpp_bl05lq
-            rule: ./
+            ...
     """
 
     path: str
@@ -319,9 +395,15 @@ class AddDirEvent(Event):
         *,
         replay: bool = False,
     ) -> Dir:
+        # ai: review docstring
         """
-        Hold the Dir in `trail.dirs` and return it. The Dir is made before the event, by
-        `Dirs.refresh` or by the replay of the log.
+        Hold the Dir in `trail.dirs` and return it.
+
+        The Dir is made before the event, by `Dirs.refresh` or by the replay of the log.
+
+        Raises:
+            ValueError:
+                The event has no Dir set.
         """
         directory = self.entry
         if directory is None:
@@ -332,8 +414,11 @@ class AddDirEvent(Event):
 
 @dataclass(kw_only=True, slots=True, repr=False)
 class RemoveDirEvent(Event):
+    # ai: review docstring
     """
-    A Dir that no rule of `.ontrail` names any more. Its ID stays in the log, with its history.
+    A Dir that no rule of `.ontrail` names any more.
+
+    Its ID stays in the log, with its history.
 
     >>> trail: Trail
     >>> trail.ontrail.remove('raw/')
@@ -342,8 +427,7 @@ class RemoveDirEvent(Event):
     Events (1)
         0. RemoveDirEvent
             id: cf4ed22269d046fdb6bdd96dae49580a
-            timestamp: 02:48:26.947
-            path: /tmp/tmpp_bl05lq/raw
+            ...
     """
 
     path: str
@@ -355,7 +439,13 @@ class RemoveDirEvent(Event):
         *,
         replay: bool = False,
     ) -> Dir | None:
-        """Let go of the Dir at `path` and return it. Returns None if there is none."""
+        # ai: review docstring
+        """
+        Let go of the Dir at `path` and return it.
+
+        Returns:
+            The Dir, or None if there is none.
+        """
         if replay:
             directory = self.entry
         else:
@@ -369,18 +459,19 @@ class RemoveDirEvent(Event):
 
 @dataclass(kw_only=True, slots=True, repr=False)
 class WatchdogEvent(Event):
+    # ai: review docstring
     """
-    A filesystem event on a tracked asset, or on a Dir's own directory. Events on other paths
-    are not recorded. The watchdog decides whether such a path should be tracked.
+    A filesystem event on a tracked asset, or on a Dir's own directory.
+
+    Events on other paths are not recorded. The watchdog decides whether such a path should be
+    tracked.
 
     >>> trail: Trail
     >>> trail.events.select[-1:]
     Events (1)
         0. WatchdogEvent
             id: b1bf61c7ad8e418f973329e3201f9ea4
-            timestamp: 06:42:07.593
-            src_path: /tmp/tmpp_bl05lq/new.csv
-            event_type: opened
+            ...
     """
 
     src_path: str
@@ -392,7 +483,8 @@ class WatchdogEvent(Event):
 
     @property
     def path(self) -> str:
-        """Same as `src_path`, so `path` selects any event's file."""
+        # ai: review docstring
+        """The same as `src_path`. It lets `path` select any event's file."""
         out = self.src_path
         return out
 
@@ -402,11 +494,20 @@ class WatchdogEvent(Event):
         *,
         replay: bool = False,
     ) -> Entry | None:
+        # ai: review docstring
         """
-        Apply the event to the asset or the Dir it is about, log it, and return that entry.
-        Returns None for an event about anything else. A move repaths an asset. A Dir keeps
-        its path, since its rule in `.ontrail` still names it. On replay, the move or creation
-        is applied to the asset the record names, and nothing is applied to a Dir.
+        Apply the event to the asset or the Dir it is about, log it and return that entry.
+
+        A move repaths an asset. A Dir keeps its path, since its rule in `.ontrail` still names it.
+        On replay, the event is not logged again. The move or creation is applied to the asset the
+        record names, and nothing is applied to a Dir.
+
+        Returns:
+            The entry, or None for an event about anything else.
+
+        Raises:
+            ValueError:
+                A replayed event has no entry.
         """
         if replay:
             entry = self.entry
@@ -455,10 +556,12 @@ class WatchdogEvent(Event):
         source: Path,
         destination: Path | None,
     ) -> Entry | None:
+        # ai: review docstring
         """
-        Returns the entry the event is about. That is the asset at its source or destination, or the
-        Dir there for a directory event. An entry of the wrong kind, such as a file for a directory
-        event, is skipped.
+        Return the entry the event is about, or None.
+
+        That is the asset at its source or destination, or the Dir there for a directory event. An
+        entry of the wrong kind, such as a file for a directory event, is skipped.
         """
         collections = [trail.assets]
         if self.is_directory:
@@ -478,23 +581,23 @@ class WatchdogEvent(Event):
 
 @dataclass(kw_only=True, slots=True, repr=False)
 class DirectoryAccessEvent(WatchdogEvent):
+    # ai: review docstring
     """
-    One access to a dirasset. It covers what happened inside the dirasset from `started` to its last
-    event, which is its `timestamp`. It is inferred from many filesystem events, so it is always
-    synthetic. `count` holds the events of each type that were counted for the dirasset's children.
-    It counts the events the watchdog delivered, not the files read or written. `event_type` is
-    `opened` if only opens were counted, and `modified` otherwise.
+    One access to a dirasset.
+
+    It covers what happened inside the dirasset from `started` to `timestamp`, the time of its
+    last event. It is inferred from many filesystem events and is always synthetic.
+
+    - `count` holds the events of each type that were counted for the dirasset's children. It
+      counts the events the watchdog delivered, not the files read or written.
+    - `event_type` is `opened` if only opens were counted, and `modified` otherwise.
 
     >>> trail: Trail
     >>> trail.events.select[-1:]
     Events (1)
         0. DirectoryAccessEvent
             id: 213069170ab24755b733578c438c0a93
-            timestamp: 21:24:58.104
-            src_path: /tmp/tmp69jvvrsu/cube.zarr
-            event_type: modified
-            started: 21:24:57.862
-            count: opened 1, modified 72
+            ...
     """
 
     started: datetime
@@ -510,7 +613,10 @@ class DirectoryAccessEvent(WatchdogEvent):
             self.started = datetime.fromisoformat(self.started)
 
     def details(self) -> Iterator[tuple[str, object]]:
-        """Yields the fields a repr shows, with the counts on one line and zeros left out."""
+        # ai: review docstring
+        """
+        Yield the fields a repr shows, with the counts on one line and zeros left out.
+        """
         for name, value in WatchdogEvent.details(self):
             if name == "count":
                 value = ", ".join(
@@ -526,12 +632,80 @@ class DirectoryAccessEvent(WatchdogEvent):
         *,
         replay: bool = False,
     ) -> DirAsset | None:
+        # ai: review docstring
         """
-        Log the access and return its dirasset. An access changes nothing about the dirasset, so a
-        replay only returns it.
+        Log the access and return its dirasset.
+
+        An access changes nothing about the dirasset. A replay only returns it.
         """
         if not replay:
             trail.events.append(self)
+        return self.entry
+
+
+@dataclass(kw_only=True, slots=True, repr=False)
+class FileAccessEvent(WatchdogEvent):
+    # ai: review docstring
+    """
+    One session of a file, folded into one record.
+
+    A session holds the events from the file's first notification until the writer closed it and
+    the file stayed quiet. Without a close, it ends after a longer quiet time. A move, a
+    deletion, an untrack or the end of the run ends it at once.
+
+    - `started` is the first event.
+    - `timestamp` is the last creation, write, write close or replacement, or `started` if there
+      was none. A read that follows does not move it.
+    - `st_size` and `st_mtime` are the file's when the session ended, or None if it was gone.
+
+    `event_type` is one of these:
+
+    - `created` if the file was created.
+    - `modified` if it was written, or replaced by a rename onto its path.
+    - `opened` if it was only read, or opened for writing and left unchanged.
+
+    The number of notifications is not kept, since the kernel merges them.
+    """
+
+    started: datetime
+    is_synthetic: bool = field(default=True, init=False, repr=False)
+    st_size: int | None = None
+    st_mtime: float | None = None
+    entry: Asset | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        # ai: review docstring
+        """Restore the start timestamp when replaying a stored file session."""
+        WatchdogEvent.__post_init__(self)
+        # a replay passes the start as the log holds it
+        if isinstance(self.started, str):
+            self.started = datetime.fromisoformat(self.started)
+
+    def apply(
+        self,
+        trail: Trail,
+        *,
+        replay: bool = False,
+    ) -> Asset | None:
+        # ai: review docstring
+        """
+        Log the session and return its asset.
+
+        A created file is registered again, as a created WatchdogEvent registers it. On replay, the
+        session is not logged again.
+
+        Raises:
+            ValueError:
+                A replayed event has no entry.
+        """
+        if replay:
+            return WatchdogEvent.apply(self, trail, replay=True)
+        if (
+            self.event_type == "created"
+            and self.entry is not None
+        ):
+            self.entry._register()
+        trail.events.append(self)
         return self.entry
 
 
@@ -554,9 +728,16 @@ class JSONL(Node):
             return None
 
     def read(self) -> None:
+        # ai: review docstring
         """
-        Replay the log file into the Trail. Each entry is made from the first record about it,
-        and every record is then applied in order.
+        Replay the log file into the Trail.
+
+        Each entry is made from the first record about it, and every record is then applied in
+        order.
+
+        Raises:
+            ValueError:
+                A line is not JSON, names an unknown event class or repeats an event id.
         """
         path = self.path
         trail = self._trail
@@ -599,10 +780,12 @@ class JSONL(Node):
         record: dict,
         identifier: str,
     ) -> Entry:
+        # ai: review docstring
         """
-        Returns an entry for the first surviving record about its id.
-        - An AddDirEvent makes a Dir.
-        - A record about a directory makes a DirAsset.
+        Return an entry for the first surviving record about its id.
+
+        - A record of a Dir, such as an AddDirEvent or a RemoveDirEvent, makes a Dir.
+        - A record about any other directory makes a DirAsset.
         - Any other record makes an Asset.
         """
         from trail.dir import Dir
@@ -674,27 +857,34 @@ class JSONL(Node):
 
 
 class Watch(Node):
+    # ai: review docstring
     """
-    Suspends a consumer until the Trail records something, so it does not poll the collection. Each
-    iteration has its own waiter and its own cursor into the log. Several consumers can watch at
-    once without consuming each other's events.
+    A wait for the events the Trail records next, without polling.
+
+    It suspends a consumer until the Trail records something. Each iteration has its own waiter
+    and its own cursor into the log. Several consumers can watch at once without consuming each
+    other's events.
     """
 
     _parent: Events
 
     @cached_property
     def waiters(self) -> dict[asyncio.Event, asyncio.AbstractEventLoop]:
+        # ai: review docstring
         """
-        The flag of each live iteration, mapped to the loop the iteration runs on. The flag is
-        raised when the log is appended to.
+        The flag of each live iteration, mapped to the loop the iteration runs on.
+
+        The flag is raised when the log is appended to.
         """
         return {}
 
     def notify(self) -> None:
+        # ai: review docstring
         """
-        Wake every iteration to drain what was just appended. Each flag is set on its own loop,
-        directly from that loop or through `call_soon_threadsafe` from any other thread. A closed
-        loop is skipped. Nothing raises.
+        Wake every iteration to drain what was just appended.
+
+        Each flag is set on its own loop, directly from that loop or through `call_soon_threadsafe`
+        from any other thread. A closed loop is skipped. Nothing raises.
         """
         try:
             current = asyncio.get_running_loop()
@@ -712,15 +902,23 @@ class Watch(Node):
         self,
         timeout: float | None = None,
     ) -> AsyncIterator[Event]:
+        # ai: review docstring
         """
-        Yield each event appended after this call. It suspends until the next event arrives and does
-        not poll. The cursor is taken here, not when iteration begins. A watcher made before the
-        action that triggers the event cannot miss it, however long the loop takes to reach the
-        `async for`. Iteration ends after `timeout` seconds, so a `for ... else` can tell the
-        awaited event from the deadline.
+        Yield each event appended after this call.
 
+        It suspends until the next event arrives and does not poll. The cursor is taken here, not
+        when iteration begins. A watcher made before the action that triggers the event cannot miss
+        it, however long the loop takes to reach the `async for`. A `for ... else` tells the awaited
+        event from the deadline.
+
+        Args:
+            timeout:
+                Iteration ends this many seconds after it begins. With None, it never ends on its
+                own.
+
+        Examples:
             watching = trail.events.watch(timeout=5)
-            asset.open()
+            asset.path.read_bytes()
             async for event in watching:
                 if isinstance(event, WatchdogEvent):
                     break
@@ -739,15 +937,23 @@ class Watch(Node):
         position: int,
         timeout: float | None,
     ) -> AsyncIterator[Event]:
+        # ai: review docstring
         """
-        Yield each event from sequence number `position`, then wait for `notify` to set this
-        iteration's waiter.
+        Yield each event from sequence number `position`, waiting for new ones.
+
+        After the backlog, it waits for `notify` to set this iteration's waiter.
+
         - The waiter is held in `waiters` while the iteration runs, and removed when it ends.
-        - The waiter is cleared before the backlog is drained. An event appended during a yield
-          sets it again, so the event is not missed.
+        - The waiter is cleared before the backlog is drained. An event appended during a yield sets
+          it again. The event is not missed.
         - Sequence numbers increase even when events are removed.
-        - Iteration ends `timeout` seconds after it starts. It never ends on its own if `timeout`
-          is None.
+
+        Args:
+            position:
+                The sequence number of the first event to yield.
+            timeout:
+                Iteration ends this many seconds after it starts. With None, it never ends on its
+                own.
         """
         events = self._parent
         loop = asyncio.get_running_loop()
@@ -782,8 +988,9 @@ class Watch(Node):
             self.waiters.pop(waiter, None)
 
     def __repr__(self) -> str:
+        # ai: review docstring
         """
-        Shows how many iterations are waiting on the log.
+        Show how many iterations are waiting on the log.
 
         >>> trail: Trail
         >>> trail.events.watch
@@ -798,24 +1005,16 @@ class Watch(Node):
 
 
 class Events(Collection[str, Event]):
+    # ai: review docstring
     """
-    A collection of Event objects that have occurred in a Trail, about its assets and Dirs.
+    The events that have occurred in a Trail, in the order they were logged.
 
     >>> trail: Trail
     >>> trail.events.select[1:3]
     Events (2)
         0. AddDirEvent
             id: 55d70cabf19f44b286114704794b1805
-            timestamp: 02:48:26.945
-            path: /tmp/tmpp_bl05lq/data
-            rule: data/*.png
-        1. AddAssetEvent
-            id: f9b785f599e641ad8781eb615898eeef
-            timestamp: 02:48:26.945
-            path: /tmp/tmpp_bl05lq/new.csv
-            rule: *.csv
-            st_size: 17 B
-            st_mtime: 2026-10-06 19:48:26
+            ...
     """
     _parent: Trail
 
@@ -834,10 +1033,13 @@ class Events(Collection[str, Event]):
 
     @property
     def types(self) -> list[type[Event]]:
+        # ai: review docstring
         """
-        Returns every registered event class. The `events` listing in the console offers their
-        fields as `field=` completions. `Event.classes` is read, not `__subclasses__`, since a
-        slots dataclass leaves its class from before the slots behind as a second subclass.
+        Every registered event class.
+
+        The `events` listing in the console offers their fields as `field=` completions. This reads
+        `Event.classes`, not `__subclasses__`. A slots dataclass leaves its class from before the
+        slots behind as a second subclass.
         """
         return list(Event.classes.values())
 
@@ -847,11 +1049,23 @@ class Events(Collection[str, Event]):
 
     @cached_property
     def watch(self) -> Watch:
-        """Awaits the events yet to be recorded, in place of polling the collection."""
+        # ai: review docstring
+        """
+        The wait for events yet to be recorded, used in place of polling the collection.
+        """
         return Watch(self)
 
     def extend(self, events: Iterable[Event]) -> None:
-        """Record `events` together, so a burst of them costs the log one write, not one each."""
+        # ai: review docstring
+        """
+        Record `events` together.
+
+        A burst of them costs the log one write, not one each.
+
+        Raises:
+            TypeError:
+                An item is not an Event.
+        """
         positions = self.positions
         batch: dict[str, Event] = {}
         for event in events:
@@ -905,9 +1119,12 @@ class Events(Collection[str, Event]):
         self.jsonl.write()
 
     def moved_from(self, path: Path) -> Asset | None:
+        # ai: review docstring
         """
-        Return the tracked asset most recently moved away from a path, or None. Moves are read
-        from the log, newest first. The asset's path already follows any later moves.
+        Return the tracked asset most recently moved away from a path, or None.
+
+        Moves are read from the log, newest first. Only the newest move from the path counts. The
+        asset's path already follows any later moves.
         """
         assets = self._parent.assets
         src_path = str(path)
@@ -969,9 +1186,12 @@ class Events(Collection[str, Event]):
         self.watch.notify()
 
     def clear(self) -> None:
+        # ai: review docstring
         """
-        Empty the log. Accesses still open are dropped, not logged. Each Dir named in `.ontrail` is
-        logged again with its ID. Calling this on a selection only empties the selection.
+        Empty the log.
+
+        Open dirasset accesses are dropped, not logged. Each Dir named in `.ontrail` is logged again
+        with its ID. Calling this on a selection only empties the selection.
         """
         trail = self._trail
         session = trail.watchdog.session

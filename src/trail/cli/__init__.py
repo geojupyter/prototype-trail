@@ -14,7 +14,6 @@ from pathspec import PathSpec
 
 from trail.cli.console import Console
 from trail.cli.init import init
-from trail.lock import Lock
 from trail.rule import Rule, Rules
 from trail.trail import Trail
 
@@ -23,8 +22,6 @@ __all__ = ["Console", "main", "parse", "relaunch"]
 INIT = "init"
 ONTRAIL = "ontrail"
 OFFTRAIL = "offtrail"
-TRIAGE = "triage"
-CHECK = "check"
 MAGIC = re.compile(r"[*?\[]")
 
 
@@ -164,15 +161,16 @@ def run_subcommand(
 
 
 def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    """Parse the command line. `main` removes a leading `init` before calling this."""
+    # ai: review docstring
+    """
+    Parse the command line.
+
+    `main` removes a leading subcommand, such as `init`, before calling this.
+    """
     parser = argparse.ArgumentParser(
         prog="trail",
         description="Watch a project directory and record what happens to its resources.",
-        epilog=(
-            "'trail init [PATH]' walks through (re)initializing a project. "
-            "'trail triage [PATH]' reviews pending events. "
-            "'trail check [PATH]' checks events in one list."
-        ),
+        epilog="'trail init [PATH]' (re)initializes a project.",
     )
     parser.add_argument(
         "path",
@@ -188,47 +186,17 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def run_triage(
-    root: Path,
-    nodir: bool = False,
-    check: bool = False,
-) -> int:
-    lock = None
-    holder = object()
-    if not nodir:
-        directory = Trail.locate(root)
-        if directory is None:
-            print('trail: no Trail project; run trail init first', file=sys.stderr)
-            return 2
-        lock = Lock(path=directory / 'lock')
-        if not lock.acquire(holder):
-            return 2
-    try:
-        if nodir:
-            trail = Trail()
-        else:
-            trail = Trail(directory)
-            trail.lock = lock
-        console = Console(trail, root)
-        if check:
-            asyncio.run(console.run(check=True))
-        else:
-            asyncio.run(console.run(triage=True))
-    except KeyboardInterrupt:
-        return 130
-    finally:
-        if lock is not None:
-            lock.release(holder)
-    return 0
-
-
 def main(argv: Sequence[str] | None = None) -> int:
+    # ai: review docstring
     """
-    The `trail` entry point. Returns the exit code.
+    Run the `trail` entry point.
 
-    `trail init` runs the setup walkthrough and exits. Opening a directory that has no Trail
-    runs the walkthrough first, then opens the console. `--nodir` skips the walkthrough and
-    keeps events in memory only.
+    - `trail init` sets up the project and exits.
+    - Opening a directory that has no Trail sets it up first, then opens the console.
+    - `--nodir` skips the setup and keeps events in memory only.
+
+    Returns:
+        The exit code: 0 on success, 2 if the command cannot run, 130 if interrupted.
     """
     if argv is None:
         argv = sys.argv[1:]
@@ -239,9 +207,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         bool(argv)
         and argv[0] == INIT
     )
-    triaging = bool(argv) and argv[0] == TRIAGE
-    checking = bool(argv) and argv[0] == CHECK
-    if initializing or triaging or checking:
+    if initializing:
         argv = argv[1:]
     arguments = parse(argv)
     if (
@@ -263,13 +229,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not sys.stdin.isatty():
         print("trail: the console needs an interactive terminal", file=sys.stderr)
         return 2
-    if checking:
-        out = run_triage(root, arguments.nodir, check=True)
-        return out
-    if triaging:
-        out = run_triage(root, arguments.nodir)
-        return out
     returning = False
+    is_welcomed = False
     if arguments.nodir:
         trail = Trail()
     elif (
@@ -277,16 +238,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         or Trail.locate(root) is None
     ):
         try:
-            trail = init(root)
-        except (KeyboardInterrupt, EOFError):
-            print("trail: init aborted; nothing was written", file=sys.stderr)
+            trail = init(root, is_running=not initializing)
+        except KeyboardInterrupt:
+            print("trail: init aborted", file=sys.stderr)
             return 130
         if initializing:
             return 0
+        is_welcomed = True
     else:
         trail = Trail(root)
         returning = True
-    console = Console(trail, root, returning)
+    console = Console(trail, root, returning, is_welcomed)
     try:
         asyncio.run(console.run())
     except KeyboardInterrupt:
@@ -301,13 +263,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def relaunch() -> NoReturn:
+    # ai: review docstring
     """
-    Replace this process with a new interpreter running the same command line. The console then
-    reloads all of its code.
+    Replace this process with a new interpreter running the same command line.
 
-    `sys.orig_argv` holds the full original command line, including the interpreter and its flags.
-    It restarts `python -m trail` and the `trail` script the same way. The first token is looked up
-    on PATH, as the shell did.
+    The console then reloads all of its code. The command line is `sys.orig_argv`. It includes
+    the interpreter and its flags. `python -m trail` and the `trail` script restart the same way.
+    The first token is looked up on PATH, as the shell did.
     """
     sys.stdout.flush()
     sys.stderr.flush()

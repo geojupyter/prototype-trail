@@ -4,6 +4,7 @@ import json
 import os
 import warnings
 from functools import cached_property
+from importlib.resources.abc import Traversable
 from itertools import islice, takewhile
 from pathlib import Path
 from uuid import uuid4
@@ -60,7 +61,10 @@ class JSON(Node):
 
     @cached_property
     def path(self):
-        """Returns the path of the trail metadata file, or None if the Trail has no directory."""
+        # ai: review docstring
+        """
+        The path of the trail metadata file, or None if the Trail has no directory.
+        """
         trail = self._trail
         if trail.dir:
             return trail.dir / "project.json"
@@ -69,25 +73,20 @@ class JSON(Node):
 
 
 class Trail(Node):
+    # ai: review docstring
     """
-    The record of a project. It holds the assets the project tracks, the Dirs `.ontrail`
-    names, and the events that happened to both. The `.ontrail` file says which directories
-    are watched and which files in them are tracked automatically. The `.offtrail` file says
-    what is never tracked automatically.
+    The record of a project.
+
+    It holds the assets the project tracks, the Dirs `.ontrail` names and the log of events. The
+    `.ontrail` file says which directories are watched and which files in them are tracked
+    automatically. The `.offtrail` file says what is never tracked automatically.
 
     >>> trail: Trail
     >>> trail
     Trail
         id: 7cdc235fe92941d492b5c5f348484da3
         dir: /tmp/tmpp_bl05lq/.trail
-        dirs: [
-            /tmp/tmpp_bl05lq,
-            /tmp/tmpp_bl05lq/data,
-        ]
-        assets: [
-            /tmp/tmpp_bl05lq/new.csv,
-            /tmp/tmpp_bl05lq/data/a.png,
-        ]
+        ...
     """
 
     # paths listed by __repr__ before the remainder is summarized
@@ -106,70 +105,58 @@ class Trail(Node):
 
     @cached_property
     def watchdog(self):
+        # ai: review docstring
         """
-        Returns a Watchdog instance that wraps the `watchdog` library to monitor filesystem events.
+        The monitor of filesystem events, built on the `watchdog` library.
 
         >>> self.watchdog
         Watchdog
             running: True
             watches: [
-                /tmp/tmpp_bl05lq,
-                /tmp,
-                /tmp/tmpp_bl05lq/data,
-            ]
+                ...
         """
         return Watchdog(self)
 
     @cached_property
     def assets(self):
+        # ai: review docstring
         """
-        Returns an Assets instance that maps IDs and paths to the tracked assets.
+        The tracked assets, by id and by path.
 
         >>> self.assets
         Assets (2)
             0. Asset
                 id: 9d167ab8f5f64f3f8ac72f3132c70ad1
-                path: /tmp/tmpp_bl05lq/new.csv
-                st_size: 17 B
-                st_mtime: 2026-10-02 23:39:37
-            1. Asset
-                id: 89260b75049b422699ac39efed9d28a9
-                path: /tmp/tmpp_bl05lq/data/a.png
-                st_size: 3 B
-                st_mtime: 2026-10-02 23:39:37
+                ...
         """
         return Assets(self)
 
     @cached_property
     def dirs(self) -> Dirs:
+        # ai: review docstring
         """
-        Returns a Dirs instance that holds a Dir for each directory `.ontrail` names, by id and by
-        path, and the root scopes. `Dirs.refresh` keeps them in line with `ontrail`. It runs after
-        the log is replayed, after each change to `ontrail`, and when a directory asset is tracked
-        or untracked. Each Dir that comes or goes is logged.
+        A Dir for each directory `.ontrail` names, and the root scopes.
+
+        The Dirs are held by id and by path. `Dirs.refresh` keeps them in line with `ontrail`. It
+        runs after the log is replayed, after each change to `ontrail`, and when a directory asset
+        is tracked or untracked. Each Dir that comes or goes is logged.
 
         >>> self.dirs
         Dirs (2)
             0. Dir
                 id: 04e15251538241309989553fb4672653
-                path: /tmp/tmpp_bl05lq
-                root: True
-                scopes: []
-            1. Dir
-                id: 3a654b91eb2047b3a2718d7f1d6a03e1
-                path: /tmp/tmpp_bl05lq/data
-                root: False
-                scopes: [
-                    ./*.png,
-                ]
+                ...
         """
         return Dirs(self)
 
     @property
     def scopes(self) -> Scopes:
+        # ai: review docstring
         """
-        Returns the root scopes. These are the rules of `.ontrail` with no directory part, such as
-        `*.csv`. They apply at any depth beneath a root. They are built with `dirs`.
+        The root scopes.
+
+        These are the rules of `.ontrail` with no directory part, such as `*.csv`. They apply at any
+        depth beneath a root. They are built with `dirs`.
 
         >>> self.scopes
         Scopes (1)
@@ -179,24 +166,30 @@ class Trail(Node):
 
     @cached_property
     def entries(self) -> Entries:
+        # ai: review docstring
         """
-        Returns an Entries instance that looks up the assets and the Dirs together, by id or by
-        path. It also holds the paths removed with `offtrail()`, and the checks that a scan, a walk
-        and the watchdog apply to a path.
+        The assets and the Dirs together, looked up by id or by path.
+
+        It also holds the paths removed with `offtrail()`, and the checks that a scan, a walk and
+        the watchdog apply to a path.
         """
         out = Entries(self)
         return out
 
     @cached_property
     def json(self):
-        """Returns a JSON instance that reads and writes the Trail's metadata file."""
+        # ai: review docstring
+        """The reader and writer of the Trail's metadata file."""
         return JSON(self)
 
     @cached_property
     def ontrail(self) -> OnTrail:
+        # ai: review docstring
         """
-        Returns an OnTrail instance that holds the rules of `.ontrail`. The rules name the
-        directories to watch and the files to track in them. Calling it tracks paths immediately.
+        The rules of `.ontrail`.
+
+        They name the directories to watch and the files to track in them. Calling it tracks paths
+        immediately.
 
         >>> self.ontrail
         OnTrail (3)
@@ -210,9 +203,12 @@ class Trail(Node):
 
     @cached_property
     def offtrail(self) -> OffTrail:
+        # ai: review docstring
         """
-        Returns an OffTrail instance that holds the rules of `.offtrail`. The rules say what is
-        excluded from automatic tracking before `.ontrail` is checked. Calling it removes assets.
+        The rules of `.offtrail`.
+
+        They say what is excluded from automatic tracking before `.ontrail` is checked. Calling it
+        removes assets.
         """
         out = OffTrail(self)
         out.txt.read()
@@ -220,56 +216,50 @@ class Trail(Node):
 
     @cached_property
     def events(self):
+        # ai: review docstring
         """
-        Returns an Events instance that holds the events about the Trail's assets and Dirs, in the
-        order they happened. A new Trail logs a Dir for each directory `.ontrail` names, then the
-        assets its rules take.
+        The events of the Trail, in the order they were logged.
+
+        A new Trail logs a Dir for each directory `.ontrail` names, then the assets its rules take.
 
         >>> self.events.select[1:3]
         Events (2)
             0. AddDirEvent
                 id: 55d70cabf19f44b286114704794b1805
-                timestamp: 02:48:26.945
-                path: /tmp/tmpp_bl05lq/data
-                rule: data/*.png
-            1. AddAssetEvent
-                id: f9b785f599e641ad8781eb615898eeef
-                timestamp: 02:48:26.945
-                path: /tmp/tmpp_bl05lq/new.csv
-                rule: *.csv
-                st_size: 17 B
-                st_mtime: 2026-10-06 19:48:26
+                ...
         """
         return Events(self)
 
     def __init__(
         self,
         dir: PathLike | None = None,
-        ontrail: os.PathLike[str] | str | None = "default",
+        ontrail: PathLike | Traversable | None = OnTrail.preset,
     ):
+        # ai: review docstring
         """
         Open the Trail for a project directory, creating it if it does not exist yet.
 
-        dir:
-            The project directory, or its .trail directory. If None, the Trail is
-            not saved to disk.
+        Args:
+            dir:
+                The project directory, or its .trail directory. If None, the Trail is not saved to
+                disk.
 
-            The directory and each of its parents are searched for a .trail. The first one found
-            is opened. If none is found, .trail is created in dir. The search does not climb into
-            a directory listed in TRAIL_CEILING_DIRECTORIES.
+                The directory and each of its parents are searched for a .trail. The first one found
+                is opened. If none is found, .trail is created in dir. The search does not climb
+                into a directory listed in TRAIL_CEILING_DIRECTORIES.
+            ontrail:
+                The file a new `.ontrail` is copied from. Ignored when `dir` is None, when the Trail
+                already exists on file, or when the project already has a `.ontrail`.
 
-        ontrail:
-            The preset a new `.ontrail` starts from. Ignored when the Trail already exists on file.
+                - `OnTrail.preset` is the bundled `ontrail.txt`. It watches the project directory
+                  and tracks common data formats in it.
+                - A path is a file of rules on disk.
+                - None starts without rules. Nothing is tracked until a rule is added or a path is
+                  tracked.
 
-            str:
-                The name of a preset, e.g. 'default'.
-            Path:
-                A file of rules on disk.
-            None:
-                Start without rules, so nothing is tracked until a rule is added or a path is
-                tracked.
-
-        The presets start with `./`, which watches the project directory.
+        Raises:
+            FileNotFoundError:
+                No file of rules is at the `ontrail` path.
         """
         super().__init__()
         if dir is None:
@@ -292,14 +282,40 @@ class Trail(Node):
             self.json.load()
             self.events.jsonl.read()
             self.json.dump()
+            if created:
+                self._log_init()
             # the replay rebuilt the Dirs that were live, and .ontrail may have changed since
             self.dirs.refresh()
             self.assets.scan()
             self.watchdog.session.reconcile()
 
+    def _log_init(self) -> None:
+        # ai: review docstring
+        """Log the start of a new project, with the rules it starts with."""
+        from trail.event import InitTrailEvent
+
+        ontrail = [
+            str(rule)
+            for rule in self.ontrail
+        ]
+        offtrail = [
+            str(rule)
+            for rule in self.offtrail
+        ]
+        event = InitTrailEvent(
+            trail_id=self.id,
+            root=str(self.dir.parent),
+            ontrail=ontrail,
+            offtrail=offtrail,
+        )
+        event.apply(self)
+
     @staticmethod
     def locate(dir: PathLike) -> Path | None:
-        """The .trail a Trail opened on `dir` would open, or None if it would create one."""
+        # ai: review docstring
+        """
+        Return the .trail a Trail opened on `dir` would open, or None if it would create one.
+        """
         dir = Path(dir).expanduser().resolve()
         # like GIT_CEILING_DIRECTORIES, the search never climbs into a ceiling
         configured = os.environ.get("TRAIL_CEILING_DIRECTORIES", "")
@@ -324,9 +340,11 @@ class Trail(Node):
 
     @cached_property
     def id(self) -> str:
+        # ai: review docstring
         """
-        Identifies the Trail with a UUID4 hex string. It is computed lazily, so `self.json.load()`
-        can set it first.
+        A UUID4 hex string that identifies the Trail.
+
+        It is computed lazily. This lets `self.json.load()` set it first.
         """
         return uuid4().hex
 
@@ -335,10 +353,15 @@ class Trail(Node):
         source: Path,
         destination: Path,
     ) -> list[Asset]:
+        # ai: review docstring
         """
-        Repath every asset under a renamed directory, keeping its ID. Each repath is logged as
-        a moved event, so the log replays it. Warns when a Dir under the directory no longer
-        exists. The rules of `.ontrail` are not rewritten to follow the rename.
+        Repath every asset under a renamed directory, keeping its ID.
+
+        Each repath is logged as a moved event, and the log replays it. Warns when a Dir under the
+        directory no longer exists. The rules of `.ontrail` are not rewritten to follow the rename.
+
+        Returns:
+            The assets that were moved.
         """
         moved = []
         for asset in self.assets:
@@ -369,22 +392,30 @@ class Trail(Node):
         return moved
 
     def clear(self) -> None:
+        # ai: review docstring
         """
-        Empties the project record. Every asset is untracked, then the log is discarded. The Dirs
-        stay, since `.ontrail` still names them. `Events.clear` logs them again with their IDs. The
-        Trail keeps its own id, so the directory stays the same project.
+        Empty the project record.
+
+        Every asset is untracked, then the log is discarded. The Dirs stay, since `.ontrail` still
+        names them. `Events.clear` logs them again with their IDs. The Trail keeps its own id, and
+        the directory stays the same project.
         """
         self.assets.clear()
         self.events.clear()
 
     def push(self):
-        """Placeholder for possible remote synchronization"""
+        # ai: review docstring
+        """Do nothing, as a placeholder for possible remote synchronization."""
 
     def pull(self):
-        """Placeholder for possible remote synchronization"""
+        # ai: review docstring
+        """Do nothing, as a placeholder for possible remote synchronization."""
 
     def __repr__(self) -> str:
-        """Shows the id, the trail directory, and the paths of the Dirs and the assets."""
+        # ai: review docstring
+        """
+        Show the id, the trail directory, and the paths of the Dirs and the assets.
+        """
         if self.dir is None:
             directory = None
         else:

@@ -117,7 +117,7 @@ class ViewportEvent(JupyterEvent):
 
 ### Storage and replay ([Deep Dive](#storage-and-replay-tldr))
 
-Each record is one JSON line in the log. The line holds the message `data`, `schema_id`, `server`, [`src_path`](../../src/trail/jupyter/event.py#L58), the record's `id` and `timestamp`, and the map's asset id. The rows are computed from `data` when the record is read back. The record's time is the moment Trail received the message. The page's own `time`, which focus messages carry, is kept in `data` and is not used. **Observed:** after reopening the project, all 29 map records of a test run rebuilt to equal records.
+Each record is one JSON line in the log. The line holds the message `data`, `schema_id`, `server`, [`path`](../../src/trail/jupyter/event.py#L58), the record's `id` and `timestamp`, and the map's asset id. The rows are computed from `data` when the record is read back. The record's time is the moment Trail received the message. The page's own `time`, which focus messages carry, is kept in `data` and is not used. **Observed:** after reopening the project, all 29 map records of a test run rebuilt to equal records.
 
 ```python
 # trail/event.py
@@ -644,13 +644,13 @@ A created map and an opened map have only the verb:
 
 ```text
 0. DocumentV1Event
-    src_path: untitled.jGIS
+    path: untitled.jGIS
     verb: created
 ```
 
 ```text
 0. DocumentV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: opened
 ```
 
@@ -658,7 +658,7 @@ A focus change has the page, the counter, the widget and the reason:
 
 ```text
 0. DocumentV1Event
-    src_path: untitled.jGIS
+    path: untitled.jGIS
     verb: activated
     tool: JupyterGIS
     frontend_id: f22d6613-fe4f-4dc3-af05-d410f3b0359a
@@ -671,7 +671,7 @@ The last view of the map closing deactivates it first, and then reports `closed`
 
 ```text
 0. DocumentV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: deactivated
     tool: JupyterGIS
     frontend_id: 34d02c8a-db83-4f58-b6d4-dff696c77bcb
@@ -682,7 +682,7 @@ The last view of the map closing deactivates it first, and then reports `closed`
 
 ```text
 0. DocumentV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: closed
 ```
 
@@ -690,7 +690,7 @@ A move prints the view after it:
 
 ```text
 0. ViewportV1Event
-    src_path: maps/city.jGIS
+    path: maps/city.jGIS
     verb: moved
     coordinates: {'x': -13611034.139293559, 'y': 4561086.969892362}
     zoom: 13
@@ -721,7 +721,7 @@ A query can read the names in `selectable`, which the console offers as completi
 
 This section covers what the log keeps for a map record and how it is rebuilt. The writing and reading paths are shared with the other families ([Layer events](11-15-1-layer-event.md#storage-and-replay-tldr)).
 
-[`Event.to_record`](../../src/trail/event.py#L169) writes every dataclass field except the entry, then the class name, then the entry's id and type. The map classes have no field of their own, so a record is the common one. **Observed:** a stored record has these keys, in this order: `id`, `timestamp`, `is_accepted`, `schema_id`, `data`, `server`, [`src_path`](../../src/trail/jupyter/event.py#L58), `cls`, `entry`, `entry_type`. `data` holds the message without its `schema_id`, so a focus record keeps `time`, `frontend_id` and `focus_seq` there. The paths are absolute. The console shortens them when it prints.
+[`Event.to_record`](../../src/trail/event.py#L169) writes every dataclass field except the entry, then the class name, then the entry's id and type. The map classes have no field of their own, so a record is the common one. **Observed:** a stored record has these keys, in this order: `id`, `timestamp`, `is_accepted`, `schema_id`, `data`, `server`, [`path`](../../src/trail/jupyter/event.py#L58), `cls`, `entry`, `entry_type`. `data` holds the message without its `schema_id`, so a focus record keeps `time`, `frontend_id` and `focus_seq` there. The paths are absolute. The console shortens them when it prints.
 
 The record's `timestamp` is the moment `Consumer.receive` ran. **Observed:** a focus message with `time: 2020-01-02T03:04:05.000Z` was recorded with a timestamp of the day it arrived, and the stored `data['time']` was the page's value. The `time` is not among the printed rows either. `receive` has an `at` argument, in epoch seconds, that tests use to set the arrival time, and nothing else sets it. **Deduction:** the page's time is kept for later use, and the page's counter, not the time, is what orders a page's records.
 

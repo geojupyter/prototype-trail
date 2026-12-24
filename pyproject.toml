@@ -17,7 +17,7 @@ authors = [
     { name = "Matt Fisher", email="mfisher87@gmail.com"}
 ]
 maintainers = [
-    { name = "Daniel Hodczak", email = "dhodcz2@uic.edu" }
+    { name = "Daniel Hodczak", email = "dhodczak@berkeley.edu" }
 ]
 
 
@@ -36,7 +36,7 @@ include = [
 ]
 
 [tool.setuptools.package-data]
-trail = ["ontrail/*.txt", "offtrail/*.txt"]
+trail = ["ontrail.txt", "offtrail.txt"]
 
 [dependency-groups]
 dev = [

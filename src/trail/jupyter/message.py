@@ -8,22 +8,25 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal
-from uuid import uuid4
 
 from trail import fmt
 from trail.asset import Asset
-from trail.collection import Collection
 from trail.details import Detailed
 from trail.jupyter.event import JupyterEvent
+from trail.jupyter.notebook import ContentsServiceV1Event
 
 if TYPE_CHECKING:
     from trail.jupyter.server import Server
 
+# schema id prefix of JupyterGIS messages
 PREFIX = 'https://schema.jupytergis.org/events/'
+# schema id of the message that names the cell of an execute request
+NOTEBOOK = f'{PREFIX}notebook/v1'
 
 
 class SkipReason(StrEnum):
-    """Why a feed message was skipped."""
+    # ai: review docstring
+    """A reason counted in `Counts.skipped`, such as why a feed message was skipped."""
 
     # message text is not a JSON object with a schema id
     INVALID_MESSAGE = 'invalid message'
@@ -41,8 +44,12 @@ class SkipReason(StrEnum):
     FILE_MISSING = 'file missing'
     # message repeats a delivery that was already recorded
     DUPLICATE_DELIVERY = 'duplicate delivery'
+    # contents service message is not a save of a tracked file
+    UNTRACKED_CONTENTS = 'untracked contents'
     # recording raised an error
     RECORD_ERROR = 'record error'
+    # kernel connection failed or dropped
+    KERNEL_CONNECTION = 'kernel connection'
 
 
 @dataclass(kw_only=True, slots=True, repr=False)
@@ -59,8 +66,6 @@ class Message(Detailed):
     schema: str
     # the payload without its schema id
     data: dict[str, Any] = field(repr=False)
-    # key in Messages
-    id: str = field(default_factory=lambda: uuid4().hex)
     # absolute path of the file named by the message
     path: str = ''
     # why it was skipped, or empty if it was not
@@ -78,9 +83,21 @@ class Message(Detailed):
             *,
             at: float | None = None,
     ) -> Message | None:
+        # ai: review docstring
         """
-        Parse one feed message and count it on the server. Return None if the text is not a
-        JSON object with a schema id, or if the schema is not a JupyterGIS one.
+        Parse one feed message and count it on the server.
+
+        Args:
+            server:
+                Server that sent the message.
+            text:
+                JSON text of the message.
+            at:
+                Arrival time in seconds since the epoch. None means now.
+
+        Returns:
+            None if the text is not a JSON object with a schema id, or if the schema is not a
+            JupyterGIS or contents service one. Otherwise the message.
         """
         server.counts.received += 1
         try:
@@ -93,7 +110,10 @@ class Message(Detailed):
         except (ValueError, TypeError, KeyError):
             server.counts.skipped[SkipReason.INVALID_MESSAGE] += 1
             return None
-        if not schema.startswith(PREFIX):
+        if (
+                not schema.startswith(PREFIX)
+                and schema != ContentsServiceV1Event.schema
+        ):
             server.counts.other[schema] += 1
             return None
         if at is None:
@@ -130,14 +150,27 @@ class Message(Detailed):
                 yield name, value
 
     def record(self) -> None:
+        # ai: review docstring
         """
-        Record the message as an event, or skip it with a reason. Counts a skip on the server.
-        Keeps the message in `server.messages` unless it is unsaved or outside the server root
-        or the project. Passes a kept message to `Jupyter.on_message`.
+        Handle the message by its schema, or skip it with a reason.
+
+        - A notebook message names the cell of a kernel execution.
+        - Any other JupyterGIS message is recorded as an event.
+        - A contents service save joins a run of saves.
+
+        Counts a skip on the server. Keeps the message in `server.messages` unless it is unsaved,
+        outside the server root or the project, or untracked contents. Passes a kept message to
+        `Jupyter.on_message`.
         """
         server = self.server
         try:
-            self._record()
+            if self.schema == NOTEBOOK:
+                # the page's request names the cell of a kernel's execution
+                server.servers.session.kernels.request(server, self)
+            elif self.schema.startswith(PREFIX):
+                self._record()
+            else:
+                self._observe()
         except (ValueError, TypeError, KeyError, AttributeError):
             self.skip_reason = SkipReason.INVALID_PAYLOAD
         if self.skip_reason:
@@ -146,16 +179,27 @@ class Message(Detailed):
                 SkipReason.OUTSIDE_PROJECT,
                 SkipReason.OUTSIDE_ROOT,
                 SkipReason.UNSAVED,
+                SkipReason.UNTRACKED_CONTENTS,
         ):
             return
         server.messages.append(self)
         server.servers.session._parent.message(self)
 
     def _record(self) -> None:
+        # ai: review docstring
         """
-        Find the map file and its tracked asset, then record the event. Writes the file to
-        `path` and the asset to `asset`. Skips the message if the file cannot be used or
-        the delivery was already recorded.
+        Find the map file and its tracked asset, then record the event.
+
+        Writes the file to `path` and the asset to `asset`. Skips the message if the file cannot be
+        used or the delivery was already recorded.
+
+        Raises:
+            TypeError:
+                The payload has no string `verb` or no `object` dict.
+            ValueError:
+                `document_path` is neither a string nor null, or `subject` is not a string.
+            KeyError:
+                The payload's `object` has no `document_path`.
         """
         server = self.server
         session = server.servers.session
@@ -175,7 +219,7 @@ class Message(Detailed):
             raise ValueError('Expected a document path or null')
         subject = data.get('subject')
         if (
-                'subject' in data
+'subject' in data
                 and not isinstance(subject, str)
         ):
             raise ValueError('Expected a subject string')
@@ -187,7 +231,7 @@ class Message(Detailed):
         ):
             self.skip_reason = SkipReason.UNSAVED
             return
-        path = server.locate(document_path)
+        path = server.local_path(document_path)
         if path is None:
             self.skip_reason = SkipReason.OUTSIDE_ROOT
             return
@@ -254,18 +298,9 @@ class Message(Detailed):
             if delivery in messages.deliveries:
                 self.skip_reason = SkipReason.DUPLICATE_DELIVERY
                 return
-        event_cls = JupyterEvent.registry.get(self.schema)
-        fields = dict(
-            data=data,
-            server=server.json.url,
-            path=self.path,
-            timestamp=self.timestamp,
-        )
-        if event_cls is None:
-            event = JupyterEvent(schema=self.schema, **fields)
-        else:
-            event = event_cls(**fields)
-        event.entry = asset
+        event_cls = JupyterEvent.registry.get(self.schema, JupyterEvent)
+        event = event_cls.from_message(self)
+        # activation and deactivation are recorded without save confirmation
         # todo: add burst and save handling for non-focus events separately
         event.apply(trail)
         self.event = event
@@ -275,42 +310,117 @@ class Message(Detailed):
             while len(messages.deliveries) > messages.delivery_limit:
                 messages.deliveries.popitem(last=False)
 
+    def _observe(self) -> None:
+        # ai: review docstring
+        """
+        Add a contents service save of a tracked file to its run, and skip anything else.
 
-class Messages(Collection[str, Message]):
-    """The latest messages from one server's feed, kept in memory."""
+        Raises:
+            TypeError:
+                The message has no string `path`.
+        """
+        server = self.server
+        trail = server.servers.session._trail
+        data = self.data
+        document_path = data.get('path')
+        if not isinstance(document_path, str):
+            raise TypeError('Expected a contents path')
+        path = server.local_path(document_path)
+        if path is None:
+            self.skip_reason = SkipReason.OUTSIDE_ROOT
+            return
+        asset = trail.assets.get(path)
+        if (
+                data.get('action') != 'save'
+                or asset is None
+        ):
+            self.skip_reason = SkipReason.UNTRACKED_CONTENTS
+            return
+        self.path = str(path)
+        self._save(asset)
 
-    # server that sent the messages
-    _parent: Server
+    def _save(self, asset: Asset) -> None:
+        # ai: review docstring
+        """
+        Add a save to the open run of a tracked file.
+
+        A gap longer than `run_gap` closes the open run and starts a new one.
+        """
+        server = self.server
+        session = server.servers.session
+        at = self.timestamp.timestamp()
+        run = session.runs.get(asset.path)
+        if (
+                run is not None
+                and at - run.saves[-1] > session.run_gap
+        ):
+            session._close_run(asset.path)
+            run = None
+        if run is None:
+            event = ContentsServiceV1Event(
+                data=self.data,
+                server=server.json.url,
+                path=self.path,
+                timestamp=self.timestamp,
+                started=self.timestamp,
+                saves=0,
+            )
+            event.entry = asset
+            run = _Run(
+                event=event,
+                server=server,
+                saves=[],
+                messages=[],
+            )
+            session.runs[asset.path] = run
+        run.saves.append(at)
+        run.messages.append(self)
+        run.event.saves += 1
+        run.event.timestamp = self.timestamp
+        self.event = run.event
+
+
+class Messages(list[Message]):
+    # ai: review docstring
+    """The latest messages from one server's feed, oldest first, kept in memory."""
+
     # most messages kept
     limit = 1000
     # most recorded deliveries remembered
     delivery_limit = 10000
 
-    def __init__(self, parent: Server) -> None:
-        """Keep the messages and delivery history of one server."""
-        super().__init__(parent)
+    def __init__(self) -> None:
+        # ai: review docstring
+        """Start with no messages and no delivery history."""
+        super().__init__()
         # stream and sequence number of recorded messages, oldest first
         self.deliveries: OrderedDict[tuple[str, int], None] = OrderedDict()
 
-    @property
-    def types(self) -> list[type[Message]]:
-        """The record type accepted by the collection."""
-        out = [Message]
+    def append(self, message: Message) -> None:
+        # ai: review docstring
+        """Keep a message, dropping the oldest beyond the limit."""
+        super().append(message)
+        excess = len(self) - self.limit
+        if excess > 0:
+            del self[:excess]
+
+    def __repr__(self) -> str:
+        # ai: review docstring
+        """Show each message and what became of it."""
+        out = fmt.items(type(self).__name__, self)
         return out
 
-    def __setitem__(
-            self,
-            key: str,
-            value: Message,
-    ) -> None:
-        """Hold a message, dropping the oldest beyond the limit."""
-        if key not in self.data:
-            self.ids.append(key)
-        self.data[key] = value
-        while len(self.ids) > self.limit:
-            del self.data[self.ids.pop(0)]
 
-    def __delitem__(self, key: str) -> None:
-        """Remove the message and its key from the arrival order."""
-        del self.data[key]
-        self.ids.remove(key)
+@dataclass(slots=True, kw_only=True, eq=False)
+class _Run:
+    # ai: review docstring
+    """The saves of one tracked file, logged as one event when the run closes."""
+
+    # the event the run becomes
+    event: ContentsServiceV1Event
+    # the server that reported the saves
+    server: Server
+    # epoch seconds of each save
+    saves: list[float]
+    # the message of each save, skipped if the run is dropped
+    messages: list[Message]

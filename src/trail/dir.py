@@ -17,10 +17,13 @@ if TYPE_CHECKING:
 
 @dataclass(kw_only=True, eq=False, repr=False)
 class Dir(Entry):
+    # ai: review docstring
     """
-    A directory named by `.ontrail`. The log holds its ID and its history. Whether it is a root, and
-    its scopes, are taken from `.ontrail` each time the rules change. A root takes the root scopes
-    at any depth beneath it. Its own scopes are shown relative to it.
+    A directory named by `.ontrail`.
+
+    The log holds its ID and its history. Whether it is a root, and its scopes, are taken from
+    `.ontrail` each time the rules change. A root takes the root scopes at any depth beneath it.
+    Its own scopes are shown relative to it.
 
     >>> trail: Trail
     >>> project: Path
@@ -28,10 +31,7 @@ class Dir(Entry):
     Dir
         id: 3a654b91eb2047b3a2718d7f1d6a03e1
         path: /tmp/tmpp_bl05lq/data
-        root: False
-        scopes: [
-            ./*.png,
-        ]
+        ...
     """
     # a Dir is always a directory, as a directory asset is
     is_directory: ClassVar[bool] = True
@@ -42,16 +42,21 @@ class Dir(Entry):
         _parent: Dirs = field(init=False, repr=False)
 
     def details(self) -> Iterator[tuple[str, object]]:
-        """Yields the id, the path, whether the Dir is a root, and its scopes relative to it."""
+        # ai: review docstring
+        """
+        Yield the id, the path, whether the Dir is a root and its scopes relative to it.
+        """
         yield from super().details()
         yield 'root', self.root
         yield 'scopes', list(self.scopes.relative)
 
     @property
     def is_recursive(self) -> bool:
+        # ai: review docstring
         """
-        Whether anything below the directory's own files may be tracked through it. A root is
-        recursive, and so is a Dir with a scope such as `./**/*.tif`.
+        Whether anything below the directory's own files may be tracked through it.
+
+        A root is recursive, and so is a Dir with a scope such as `./**/*.tif`.
 
         >>> self.is_recursive
         False
@@ -62,8 +67,10 @@ class Dir(Entry):
         )
 
     def decide(self, path: Path) -> str | None:
+        # ai: review docstring
         """
-        Returns the line among the Dir's own scopes that decides a path below it, or None.
+        Return the line of the Dir's own scopes that decides a path below it, or None.
+
         Case is ignored.
 
         >>> project: Path
@@ -78,16 +85,29 @@ def build(
         project: Path,
         excluded: Collection[Path] = (),
 ) -> tuple[dict[Path, Dir], Scopes]:
+    # ai: review docstring
     """
-    Returns the directories that the rules of `.ontrail` name, in the order they are first named,
-    and the root scopes among the lines.
+    Return the directories the rules of `.ontrail` name, and the root scopes.
 
     These are left out:
+
     - Lines that do not parse.
     - Directories in `excluded`.
     - Dirassets.
     - Directories inside a dirasset or an excluded directory. A dirasset's contents are never
       walked.
+
+    Args:
+        lines:
+            The rules of `.ontrail`.
+        project:
+            The directory that relative rules resolve against.
+        excluded:
+            Directories that get no Dir. `Dirs.refresh` passes the paths of directory assets.
+
+    Returns:
+        A new Dir for each directory, by path, in the order the rules first name them. The second
+        item holds the root scopes among the lines.
 
     >>> project: Path
     >>> build(['./', '*.csv', 'data/*.png'], project)[1]
@@ -136,10 +156,20 @@ def match(
         dirs: Mapping[Path, Dir],
         scopes: Scopes,
 ) -> str | None:
+    # ai: review docstring
     """
-    Returns the rule of `.ontrail` that decides a path, or None. The dir scopes of the path's
-    parents are checked first, deepest first, as git ranks nested .gitignore files. If none decides,
-    the root scopes are checked beneath the nearest root.
+    Return the rule of `.ontrail` that decides a path, or None.
+
+    The dir scopes of the path's parents are checked first, deepest first, as git ranks nested
+    .gitignore files. If none decides, the root scopes are checked beneath the nearest root.
+
+    Args:
+        path:
+            The path to decide.
+        dirs:
+            The Dirs by path.
+        scopes:
+            The root scopes.
 
     >>> trail: Trail
     >>> project: Path
@@ -167,39 +197,38 @@ def match(
 
 
 class Dirs(EntryCollection[Dir]):
+    # ai: review docstring
     """
-    The directories `.ontrail` names, by id and by path, plus the root scopes, which apply beneath
-    every root. A subfolder of a root has no Dir of its own, since its ancestor covers it. So this
-    is not the set of watched directories. `refresh` keeps the Dirs in line with `.ontrail` and logs
-    each Dir that comes or goes.
+    The directories `.ontrail` names, by id and by path, and the root scopes.
+
+    The root scopes apply beneath every root. A subfolder of a root that no rule names has no Dir
+    of its own, since its ancestor covers it. This is not the set of watched directories.
+    `refresh` keeps the Dirs in line with `.ontrail` and logs each Dir that comes or goes.
 
     >>> trail: Trail
     >>> trail.dirs
     Dirs (2)
         0. Dir
             id: 04e15251538241309989553fb4672653
-            path: /tmp/tmpp_bl05lq
-            root: True
-            scopes: []
-        1. Dir
-            id: 3a654b91eb2047b3a2718d7f1d6a03e1
-            path: /tmp/tmpp_bl05lq/data
-            root: False
-            scopes: [
-                ./*.png,
-            ]
+            ...
     """
 
     _parent: Trail
     entry_type = Dir
 
     def __init__(self, parent: Trail | None = None) -> None:
-        """Start with no Dirs and no root scopes. `refresh` takes them from `.ontrail`."""
+        # ai: review docstring
+        """
+        Start with no Dirs and no root scopes.
+
+        `refresh` takes them from `.ontrail`.
+        """
         EntryCollection.__init__(self, parent)
         self.scopes = Scopes()
 
     def __repr__(self) -> str:
-        """Lists each Dir with its position."""
+        # ai: review docstring
+        """List each Dir with its position."""
         lines = [f'{type(self).__name__} ({len(self)})']
         for position, directory in enumerate(self):
             head, *body = repr(directory).splitlines()
@@ -211,15 +240,28 @@ class Dirs(EntryCollection[Dir]):
         return '\n'.join(lines)
 
     def clear(self) -> None:
-        """Refuses, since the Dirs come from `.ontrail`. `trail.ontrail.remove` removes one."""
+        # ai: review docstring
+        """
+        Refuse, since the Dirs come from `.ontrail`.
+
+        `trail.ontrail.remove` removes one.
+
+        Raises:
+            TypeError:
+                Always.
+        """
         msg = 'Dirs come from .ontrail, so a Dir goes when its rules are removed from .ontrail'
         raise TypeError(msg)
 
     def refresh(self) -> None:
+        # ai: review docstring
         """
-        Bring the live Dirs in line with `.ontrail`. A directory that a rule names gets a Dir,
-        logged as an AddDirEvent. A Dir that no line names is removed and logged as a
-        RemoveDirEvent. A Dir that stays keeps its ID and takes its root and scopes from the rules.
+        Bring the live Dirs in line with `.ontrail`.
+
+        - A directory that a rule newly names gets a Dir, logged as an AddDirEvent.
+        - A Dir that no line names is removed and logged as a RemoveDirEvent.
+        - A Dir that stays keeps its ID and takes its root and scopes from the rules.
+
         Directory assets are never Dirs.
         """
         trail = self._trail
@@ -243,9 +285,12 @@ class Dirs(EntryCollection[Dir]):
                 current.scopes = fresh.scopes
 
     def relog(self) -> None:
+        # ai: review docstring
         """
-        Log each live Dir again, keeping its ID. `Events.clear` calls it, since the emptied log
-        no longer holds the events that added the Dirs.
+        Log each live Dir again, keeping its ID.
+
+        `Events.clear` calls it, since the emptied log no longer holds the events that added the
+        Dirs.
         """
         for directory in self:
             self._add(directory)
@@ -269,7 +314,8 @@ class Dirs(EntryCollection[Dir]):
         trail.events.append(event)
 
     def _rule(self, path: Path) -> str | None:
-        """Returns the first rule of `.ontrail` that names a directory, or None."""
+        # ai: review docstring
+        """Return the first rule of `.ontrail` that names a directory, or None."""
         ontrail = self._trail.ontrail
         project = ontrail.project
         for line in ontrail:
@@ -282,8 +328,11 @@ class Dirs(EntryCollection[Dir]):
         return None
 
     def match(self, path: Path) -> str | None:
+        # ai: review docstring
         """
-        Returns the rule of `.ontrail` that decides a path, or None if none does. See `match`.
+        Return the rule of `.ontrail` that decides a path, or None if none does.
+
+        See `match`.
 
         >>> project: Path
         >>> self.match(project / 'data' / 'b.png')
@@ -292,9 +341,11 @@ class Dirs(EntryCollection[Dir]):
         return match(path, self.path2entry, self.scopes)
 
     def tracks(self, path: Path) -> bool:
+        # ai: review docstring
         """
-        Whether `.ontrail` says to track the path. It does if a rule other than an exclusion
-        decides it.
+        Whether `.ontrail` says to track the path.
+
+        It does if a rule other than an exclusion decides it.
 
         >>> project: Path
         >>> self.tracks(project / 'notes.md')

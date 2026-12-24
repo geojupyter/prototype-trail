@@ -18,10 +18,12 @@ from trail.rule import MAGIC, Rule
 
 
 class Paths(PathCompleter):
+    # ai: review docstring
     """
-    A PathCompleter that adds a trailing slash to directories, like a shell does. Without it,
-    the next thing typed runs into the directory name. A dirasset gets no slash, since its rule
-    names it without one.
+    A PathCompleter that adds a trailing slash to directories, as a shell does.
+
+    Without it, the next thing typed runs into the directory name. A dirasset gets no slash,
+    since its rule names it without one.
     """
 
     def get_completions(
@@ -29,7 +31,10 @@ class Paths(PathCompleter):
         document: Document,
         complete_event: CompleteEvent,
     ) -> Iterator[Completion]:
-        """Yields the path completions, with a trailing slash on each directory but a dirasset."""
+        # ai: review docstring
+        """
+        Yield path completions, with a trailing slash on each directory except a dirasset.
+        """
         for completion in super().get_completions(document, complete_event):
             name = completion.display_text
             if not name.endswith("/"):
@@ -49,9 +54,12 @@ class Paths(PathCompleter):
 
 
 class RuleCompleter(Completer):
+    # ai: review docstring
     """
-    Base of the completers for a rule of `.ontrail`. The word before the cursor is the rule
-    being completed, and each candidate shows the kind of rule it would make.
+    The base of the completers for a rule of `.ontrail`.
+
+    The word before the cursor is the rule being completed. Each candidate shows the kind of rule
+    it would make.
     """
 
     def __init__(
@@ -59,15 +67,24 @@ class RuleCompleter(Completer):
         project: Callable[[], Path],
         cwd: Callable[[], Path],
     ) -> None:
+        # ai: review docstring
         """
-        `project` returns the directory the rules resolve against, and `cwd` the directory
-        typed paths are read from. Both are called on every completion.
+        Store the directory callbacks.
+
+        Both are called at completion time.
+
+        Args:
+            project:
+                Returns the directory the rules resolve against.
+            cwd:
+                Returns the directory that typed paths are read from.
         """
         self.project = project
         self.cwd = cwd
 
     def kind(self, text: str) -> str:
-        """Returns the kind of rule the text would make once canonical, or 'invalid'."""
+        # ai: review docstring
+        """Return the kind of rule the text would make once canonical, or 'invalid'."""
         project = self.project()
         try:
             line = Rule(text).canonicalize(project, self.cwd())
@@ -77,14 +94,17 @@ class RuleCompleter(Completer):
 
     @staticmethod
     def word(document: Document) -> str:
-        """Returns the word before the cursor, which is the rule being completed."""
+        # ai: review docstring
+        """Return the word before the cursor, the rule being completed."""
         return document.get_word_before_cursor(WORD=True)
 
 
 class RulePaths(RuleCompleter):
+    # ai: review docstring
     """
-    Completes the path in a rule, which is the part before the first wildcard. A leading '!'
-    is set aside while completing and kept in the rule.
+    The completer of the path in a rule, the part before the first wildcard.
+
+    A leading '!' is set aside while completing and kept in the rule.
 
         ontrail add ./da<TAB>    data/    root
     """
@@ -94,10 +114,13 @@ class RulePaths(RuleCompleter):
         document: Document,
         complete_event: CompleteEvent,
     ) -> Iterator[Completion]:
+        # ai: review docstring
         """
-        Yields completions for a word that looks like a path: one starting with '/', '~' or
-        '.', or holding a '/'. A word with a wildcard gets none, and neither does `.trail`,
-        which can never be added to `.ontrail`.
+        Yield completions for a word that looks like a path.
+
+        A path starts with '/', '~' or '.', or holds a '/'. A leading '!' is ignored for this test.
+        A word with a wildcard gets no completions. `.trail` is never offered, since it cannot be
+        added to `.ontrail`.
         """
         word = self.word(document)
         body = word.removeprefix("!")
@@ -130,11 +153,14 @@ class RulePaths(RuleCompleter):
 
 
 class Extensions(RuleCompleter):
+    # ai: review docstring
     """
-    Completes a word that is not a path to `*.ext`, for each extension that a preset names and
-    that starts like it. See `extensions`. A leading '!' is kept.
+    The completer of `*.ext` rules.
 
-        ontrail add !*.t<TAB>    !*.tsv  !*.txt  !*.tif  !*.tiff    root scope · exclude
+    A word that is not a path completes to `*.ext`, for each extension that a preset names and
+    that starts like the word. See `extensions`. A leading '!' is kept.
+
+        ontrail add !*.ti<TAB>    !*.tif  !*.tiff    root scope · exclude
     """
 
     def get_completions(
@@ -142,7 +168,8 @@ class Extensions(RuleCompleter):
         document: Document,
         complete_event: CompleteEvent,
     ) -> Iterator[Completion]:
-        """Yields `*.ext` for each bundled extension the word is a start of."""
+        # ai: review docstring
+        """Yield `*.ext` for each bundled extension the word is a start of."""
         word = self.word(document)
         negated = word.startswith("!")
         body = word.removeprefix("!")
@@ -172,8 +199,11 @@ class Extensions(RuleCompleter):
 
 
 class Rows(RuleCompleter):
+    # ai: review docstring
     """
-    Completes to the rules already listed, so taking one back takes a few keys.
+    The completer of the rules already listed.
+
+    It lets a listed rule be removed with a few keys.
 
         ontrail remove da<TAB>    data/*.png    dir scope · not subfolders
     """
@@ -184,7 +214,18 @@ class Rows(RuleCompleter):
         project: Callable[[], Path],
         cwd: Callable[[], Path],
     ) -> None:
-        """`rows` returns the rules listed now. See `RuleCompleter` for other arguments."""
+        # ai: review docstring
+        """
+        Store the rows callback and the directory callbacks.
+
+        Args:
+            rows:
+                Returns the rules listed now.
+            project:
+                Returns the directory the rules resolve against.
+            cwd:
+                Returns the directory that typed paths are read from.
+        """
         RuleCompleter.__init__(self, project, cwd)
         self.rows = rows
 
@@ -193,7 +234,10 @@ class Rows(RuleCompleter):
         document: Document,
         complete_event: CompleteEvent,
     ) -> Iterator[Completion]:
-        """Yields each listed rule that starts with the word and is not the word itself."""
+        # ai: review docstring
+        """
+        Yield each listed rule that starts with the word and is not the word itself.
+        """
         word = self.word(document)
         project = self.project()
         for row in self.rows():
@@ -213,10 +257,20 @@ def completer(
         project: Callable[[], Path],
         cwd: Callable[[], Path],
 ) -> Completer:
+    # ai: review docstring
     """
-    Returns the completer for rules of `.ontrail`. It completes paths, the extensions of the
-    presets as `*.ext`, and the rules in `rows`. Each candidate shows its kind as its
-    `display_meta`.
+    Return the completer for rules of `.ontrail`.
+
+    It completes paths, the bundled extensions as `*.ext`, and the rules in `rows`. Each
+    candidate shows its kind as its `display_meta`.
+
+    Args:
+        rows:
+            Returns the rules listed now.
+        project:
+            Returns the directory the rules resolve against.
+        cwd:
+            Returns the directory that typed paths are read from.
 
         ontrail add cs<TAB>      *.csv    root scope
         ontrail add ./da<TAB>    data/    root

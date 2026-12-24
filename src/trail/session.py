@@ -10,9 +10,11 @@ if TYPE_CHECKING:
 
 
 class Session(Node):
+    # ai: review docstring
     """
-    A run owned by one Watchdog or Jupyter instance. A run lasts from `start` to `close` or
-    `stop`, and holds the Trail's lock while it is open.
+    A run owned by one Watchdog or Jupyter instance.
+
+    A run lasts from `start` to `close` or `stop`. It holds the Trail's lock while it is open.
 
     - `bool(session)` says whether a run has started in this process and has not closed.
     - `is_active` says whether the run's tasks are alive.
@@ -38,7 +40,13 @@ class Session(Node):
         raise NotImplementedError
 
     def start(self) -> bool:
-        """Start a run on the running loop. Returns True if the session is active afterward."""
+        # ai: review docstring
+        """
+        Start a run on the running loop.
+
+        Returns:
+            Whether the session is active afterward.
+        """
         raise NotImplementedError
 
     def close(self) -> None:
@@ -60,5 +68,6 @@ class Session(Node):
             exc: BaseException | None,
             traceback: TracebackType | None,
     ) -> None:
-        """Stop the run and wait for its tasks. See `stop`."""
+        # ai: review docstring
+        """Stop the run and wait for its tasks."""
         await self.stop()

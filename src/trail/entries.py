@@ -15,10 +15,12 @@ if TYPE_CHECKING:
 
 
 class Entries(Node):
+    # ai: review docstring
     """
-    The assets and the Dirs of a Trail, looked up together by id or by path. It holds no entries.
-    Each call reads `trail.assets` and `trail.dirs`. It also holds the checks that a scan, a walk
-    and the watchdog apply to a path.
+    The assets and the Dirs of a Trail, looked up together by id or by path.
+
+    It holds no entries. Each call reads `trail.assets` and `trail.dirs`. It also holds the checks
+    that a scan, a walk and the watchdog apply to a path.
     """
 
     _parent: Trail
@@ -38,9 +40,20 @@ class Entries(Node):
             self,
             key: EntryKey | Iterable[EntryKey],
     ) -> Entry | tuple[Entry, ...]:
+        # ai: review docstring
         """
-        Returns the asset or the Dir with an id or at a path. The assets are tried first. Several
-        keys return a tuple. Raises KeyError for a key that is neither.
+        Return the asset or the Dir with an id or at a path.
+
+        The assets are tried first.
+
+        Returns:
+            One entry for one key, or a tuple for several.
+
+        Raises:
+            KeyError:
+                A key is neither the id nor the path of an entry.
+            TypeError:
+                One of several keys is not a str or a path.
         """
         if not isinstance(key, (str, os.PathLike)):
             selected = []
@@ -72,7 +85,8 @@ class Entries(Node):
             key: EntryKey,
             default: D | None = None,
     ) -> Entry | D | None:
-        """Returns the asset or the Dir with an id or at a path, or `default`."""
+        # ai: review docstring
+        """Return the asset or the Dir with an id or at a path, or `default`."""
         try:
             out = self[key]
         except KeyError:
@@ -89,7 +103,8 @@ class Entries(Node):
         return out
 
     def __iter__(self) -> Iterator[Entry]:
-        """Yields the Dirs, then the assets, each in the order it was added."""
+        # ai: review docstring
+        """Yield the Dirs, then the assets, each in the order it was added."""
         trail = self._trail
         # two `yield from` would allow assets to change before iterating; unpredictable behavior
         records = [
@@ -105,14 +120,18 @@ class Entries(Node):
         return out
 
     def __repr__(self) -> str:
-        """Lists the Dirs, then the assets, as a collection's repr does."""
+        # ai: review docstring
+        """List the Dirs, then the assets, as a collection's repr does."""
         out = fmt.items(type(self).__name__, self)
         return out
 
     def is_metadata(self, path: Path) -> bool:
+        # ai: review docstring
         """
-        Whether a path is Trail metadata: `.trail` or anything inside it, `.ontrail`, or
-        `.offtrail`. A Trail without a directory has none.
+        Whether a path is Trail metadata.
+
+        Metadata is `.trail` or anything inside it, `.ontrail` and `.offtrail`. A Trail without a
+        directory has none.
         """
         trail = self._trail
         directory = trail.dir
@@ -129,9 +148,12 @@ class Entries(Node):
         return out
 
     def is_trackable(self, path: Path) -> bool:
+        # ai: review docstring
         """
-        Whether a scan should track a path. It must be a file or a dirasset that `.ontrail` takes.
-        It is False for these, even if `.ontrail` takes them:
+        Whether a scan should track a path.
+
+        It must be a file or a dirasset that `.ontrail` takes. It is False for these, even if
+        `.ontrail` takes them:
 
         - A path Trail already tracks.
         - A path in `untracked`.
@@ -161,10 +183,12 @@ class Entries(Node):
         return out
 
     def is_walkable(self, path: Path) -> bool:
+        # ai: review docstring
         """
-        Whether a walk enters a directory. Symlinks, Trail metadata, paths in `untracked` and
-        directory assets are never entered. A directory `.offtrail` ignores, such as `.git`, is
-        entered only if a Dir sits at or below it.
+        Whether a walk enters a directory.
+
+        Symlinks, Trail metadata, paths in `untracked` and directory assets are never entered. A
+        directory `.offtrail` ignores, such as `.git`, is entered only if a Dir sits at or below it.
 
         >>> project: Path
         >>> self.is_walkable(project / '.git')
