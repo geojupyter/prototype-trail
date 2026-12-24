@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import stat
 import threading
+import unicodedata
 from collections import UserDict
 from collections.abc import Iterable
 from pathlib import Path
@@ -94,6 +95,7 @@ class States(UserDict[str, State]):
 
     - The paths Trail tracks and the folders above them are pinned. Their states are kept.
     - The state of any other path is kept until `limit` others came after it.
+    - A path is kept as Trail spells it. See `spelled`.
     """
 
     # how many states of paths that are not pinned are kept
@@ -108,6 +110,8 @@ class States(UserDict[str, State]):
         self.inode2paths: dict[int, dict[str, None]] = {}
         # the paths that are not pinned, oldest first
         self.unpinned: dict[str, None] = {}
+        # each path by its folded form
+        self.folded: dict[str, str] = {}
 
     def __setitem__(
             self,
@@ -117,6 +121,7 @@ class States(UserDict[str, State]):
         if path in self.data:
             del self[path]
         self.data[path] = state
+        self.folded[fold(path)] = path
         paths = self.inode2paths.setdefault(state.inode, {})
         paths[path] = None
         if path in self.pinned:
@@ -133,6 +138,9 @@ class States(UserDict[str, State]):
         if not paths:
             del self.inode2paths[state.inode]
         self.unpinned.pop(path, None)
+        folded = fold(path)
+        if self.folded.get(folded) == path:
+            del self.folded[folded]
 
     def pin(self, paths: Iterable[Path]) -> None:
         # ai: review docstring
@@ -141,6 +149,8 @@ class States(UserDict[str, State]):
 
         Only a path that was not pinned before is looked at. One that was may have changed since.
         The event that says so is still to come, and has to be compared with the old state.
+
+        A path that was known in another spelling takes this one, with the paths inside it.
         """
         pinned: set[str] = set()
         for path in paths:
@@ -156,11 +166,51 @@ class States(UserDict[str, State]):
                 if state is not None:
                     self[path] = state
             for path in pinned - previous:
-                state = self.data.get(path)
+                known = self.spelled(path)
+                state = self.data.get(known)
                 if state is None:
                     state = look(path)
+                elif (
+                    known != path
+                    and known not in pinned
+                ):
+                    self.move(Move(source=known, destination=path))
                 if state is not None:
                     self[path] = state
+
+    def spelled(self, path: str) -> str:
+        # ai: review docstring
+        """
+        Return a path as it is spelled here, or unchanged if it is not known.
+
+        By default, macOS does not tell names apart that differ only in case or in how an accented
+        letter is encoded. FSEvents gives the name on disk after a write. After a deletion or a
+        rename, it gives the name the program used. Trail may track the path in a third spelling.
+        """
+        if path in self.data:
+            return path
+        folder, name = os.path.split(path)
+        if folder != path:
+            path = os.path.join(self.spelled(folder), name)
+        known = self.folded.get(fold(path))
+        if (
+            known is None
+            or known == path
+        ):
+            return path
+        # the volume may tell the two apart. They are then two items, or one of them is missing
+        state = look(known)
+        other = look(path)
+        if (
+            state is None
+            or other is None
+        ):
+            is_same = state is other
+        else:
+            is_same = state.is_same_item(other)
+        if not is_same:
+            return path
+        return known
 
     def within(self, path: str) -> list[str]:
         # ai: review docstring
@@ -201,6 +251,32 @@ class States(UserDict[str, State]):
             self.forget(move.destination)
         self.pinned |= pinned
         self.update(moved)
+
+
+def fold(path: str) -> str:
+    # ai: review docstring
+    """Return a path in a form that is equal for all spellings macOS does not tell apart."""
+    if path.isascii():
+        out = path.lower()
+        return out
+    out = unicodedata.normalize('NFD', path).casefold()
+    out = unicodedata.normalize('NFD', out)
+    return out
+
+
+def is_on_disk(path: str) -> bool:
+    # ai: review docstring
+    """
+    Whether a folder lists a name exactly as it is spelled in this path.
+
+    A path can be looked up in any case on macOS, so a lookup does not tell.
+    """
+    folder, name = os.path.split(path)
+    try:
+        is_listed = name in os.listdir(folder)
+    except OSError:
+        return False
+    return is_listed
 
 
 def look(path: str) -> State | None:

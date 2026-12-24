@@ -13,7 +13,7 @@ from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers.api import EventQueue, ObservedWatch
 from watchdog.observers.fsevents import FSEventsEmitter, FSEventsObserver
 
-from trail.macos.states import States
+from trail.macos.states import States, fold
 from trail.macos.translate import Flag, Native, Translator
 
 logger = logging.getLogger(__name__)
@@ -51,19 +51,20 @@ class _MacEmitter(FSEventsEmitter):
         - If events were dropped, FSEvents names a folder in which they were. It can be one above
           the watched folder. The watched folder then takes its place.
         """
+        root = fold(self.root)
         natives = []
         for path, inode, flag in zip(paths, inodes, flags, strict=True):
             is_dropped = bool(flag & Flag.MUST_SCAN)
             if (
                 is_dropped
-                and self.root.startswith(path.rstrip(os.sep) + os.sep)
+                and root.startswith(fold(path).rstrip(os.sep) + os.sep)
             ):
                 path = self.root
             if (
                 self.watch.is_recursive
-                or path == self.root
+                or fold(path) == root
                 or (
-                    os.path.dirname(path) == self.root
+                    fold(os.path.dirname(path)) == root
                     # what was dropped is deeper than the watch
                     and not is_dropped
                 )

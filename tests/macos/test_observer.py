@@ -113,6 +113,37 @@ class TestMacObserver:
         collector.wait_for_label('moved data.csv renamed.csv')
         assert collector.labels == ['moved data.csv renamed.csv']
 
+    def test_a_rename_that_only_changes_case_is_one_move(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        observer.states.pin([data])
+        observer.schedule(collector, str(tmp_path), recursive=True)
+        # on macOS, the old path still finds the file by default
+        data.rename(tmp_path / 'Data.csv')
+        collector.wait_for_label('moved data.csv Data.csv')
+        time.sleep(observer.translator.hold + observer.delivery_time)
+        assert collector.labels == ['moved data.csv Data.csv']
+
+    def test_a_folder_can_be_watched_in_another_case(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            tmp_path: Path,
+    ) -> None:
+        folder = tmp_path / 'raw'
+        folder.mkdir()
+        typed = tmp_path / 'Raw'
+        if not typed.exists():
+            pytest.skip('this volume tells names apart that differ only in case')
+        observer.states.pin([typed])
+        observer.schedule(collector, str(typed), recursive=False)
+        (folder / 'new.csv').write_text('new\n', encoding='utf-8')
+        collector.wait_for_label('closed Raw/new.csv')
+
     def test_a_rename_between_two_watches_is_one_move(
             self,
             observer: MacObserver,

@@ -24,7 +24,7 @@ from watchdog.events import (
     generate_sub_created_events,
 )
 
-from trail.macos.states import Move, State, States, look
+from trail.macos.states import Move, State, States, is_on_disk, look
 
 
 class Flag(IntFlag):
@@ -207,7 +207,13 @@ class Translator:
             is_recursive:
                 Whether the watch that gave them is recursive.
         """
-        natives = list(natives)
+        # the new spelling of each known path that was renamed to another case
+        respelled: dict[str, str] = {}
+        with self.states.lock:
+            natives = [
+                self._spell(native, respelled)
+                for native in natives
+            ]
         lost = [
             native.path
             for native in natives
@@ -222,6 +228,9 @@ class Translator:
                 out.extend(self._leave(path, batch))
             for path, state in batch.present().items():
                 out.extend(self._compare(path, state, batch))
+            for known, path in respelled.items():
+                if known in self.states:
+                    out.extend(self._move(known, path, batch))
             # a path is held no longer if it holds something again, or if its item was found
             self.held = {
                 path: deadline
@@ -280,6 +289,30 @@ class Translator:
         if not deadlines:
             return None
         out = max(0.0, min(deadlines) - time.monotonic())
+        return out
+
+    def _spell(
+            self,
+            native: Native,
+            respelled: dict[str, str],
+    ) -> Native:
+        # ai: review docstring
+        """
+        Return an event with its path as Trail spells it.
+
+        If the item was renamed and only its spelling changed, the known path is put into
+        `respelled` with the new one.
+        """
+        known = self.states.spelled(native.path)
+        if (
+            known != native.path
+            and native.flags & Flag.RENAMED
+            and is_on_disk(native.path)
+        ):
+            path = os.path.join(os.path.dirname(known), os.path.basename(native.path))
+            if path != known:
+                respelled[known] = path
+        out = native._replace(path=known)
         return out
 
     def _recall(

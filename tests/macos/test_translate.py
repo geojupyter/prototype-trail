@@ -69,6 +69,23 @@ def data(tmp_path: Path) -> Path:
     return out
 
 
+def is_case_ignored_in(folder: Path) -> bool:
+    """Whether a folder finds a file by its name in another case, as on macOS by default."""
+    probe = folder / 'probe'
+    probe.touch()
+    is_ignored = (folder / 'PROBE').exists()
+    probe.unlink()
+    return is_ignored
+
+
+@pytest.fixture
+def folder_that_ignores_case(tmp_path: Path) -> Path:
+    """The folder `tmp_path`. The test is skipped if its volume tells `a` from `A`."""
+    if not is_case_ignored_in(tmp_path):
+        pytest.skip('this volume tells names apart that differ only in case')
+    return tmp_path
+
+
 @pytest.fixture
 def translator(data: Path) -> Translator:
     """A translator for a Trail that tracks `data.csv`."""
@@ -408,6 +425,172 @@ class TestMoves:
         batch = [native_event(destination, RENAMED | FOLDER)]
         events: list[FileSystemEvent] = translator.translate(batch)
         assert event_labels(events, tmp_path) == ['created survey', 'created survey/a.csv']
+
+
+# two spellings of one name for macOS: another case, and an accented letter made of two characters
+SPELLINGS = [
+    ('data.csv', 'Data.CSV'),
+    ('caf\u00e9.csv', 'cafe\u0301.csv'),
+]
+
+
+class TestSpellings:
+    """How a file is followed under names that macOS does not tell apart."""
+
+    @pytest.mark.parametrize(('tracked', 'typed'), SPELLINGS)
+    def test_a_deletion_under_another_spelling_is_one_of_the_tracked_file(
+            self,
+            tmp_path: Path,
+            tracked: str,
+            typed: str,
+    ) -> None:
+        file = tmp_path / tracked
+        file.touch()
+        [translator] = translators_that_track([file], 1)
+        inode = file.stat().st_ino
+        file.unlink()
+        # FSEvents gives the name as the program typed it
+        batch = [native_event(tmp_path / typed, REMOVED, inode)]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == [f'deleted {tracked}']
+
+    @pytest.mark.parametrize(('tracked', 'typed'), SPELLINGS)
+    def test_a_rename_under_another_spelling_is_one_of_the_tracked_file(
+            self,
+            tmp_path: Path,
+            tracked: str,
+            typed: str,
+    ) -> None:
+        file = tmp_path / tracked
+        file.touch()
+        [translator] = translators_that_track([file], 1)
+        inode = file.stat().st_ino
+        renamed = tmp_path / 'renamed.csv'
+        file.rename(renamed)
+        batch = [
+            native_event(tmp_path / typed, RENAMED, inode),
+            native_event(renamed, RENAMED, inode),
+        ]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == [f'moved {tracked} renamed.csv']
+        assert translator.remaining() is None
+
+    @pytest.mark.parametrize(('old', 'new'), SPELLINGS)
+    def test_a_rename_that_changes_only_the_spelling_is_a_move(
+            self,
+            tmp_path: Path,
+            old: str,
+            new: str,
+    ) -> None:
+        file = tmp_path / old
+        file.touch()
+        [translator] = translators_that_track([file], 1)
+        inode = file.stat().st_ino
+        renamed = tmp_path / new
+        file.rename(renamed)
+        batch = [
+            native_event(file, RENAMED, inode),
+            native_event(renamed, RENAMED, inode),
+        ]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == [f'moved {old} {new}']
+        # later news repeats the flag
+        assert translator.translate(batch[1:]) == []
+
+    def test_a_folder_renamed_to_another_case_takes_its_files_along(self, tmp_path: Path) -> None:
+        file = tmp_path / 'raw' / 'a.csv'
+        file.parent.mkdir()
+        file.touch()
+        [translator] = translators_that_track([file], 1)
+        inode = file.parent.stat().st_ino
+        renamed = tmp_path / 'Raw'
+        file.parent.rename(renamed)
+        batch = [
+            native_event(file.parent, RENAMED | FOLDER, inode),
+            native_event(renamed, RENAMED | FOLDER, inode),
+        ]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == ['moved raw Raw']
+        with (renamed / 'a.csv').open('w', encoding='utf-8') as handle:
+            handle.write('new\n')
+        events = translator.translate([native_event(renamed / 'a.csv', MODIFIED)])
+        assert event_labels(events, tmp_path) == ['modified Raw/a.csv', 'closed Raw/a.csv']
+
+    def test_events_are_told_in_the_spelling_trail_uses(
+            self,
+            folder_that_ignores_case: Path,
+    ) -> None:
+        folder = folder_that_ignores_case
+        file = folder / 'raw' / 'data.csv'
+        file.parent.mkdir()
+        file.touch()
+        # the user typed the path in another case
+        [translator] = translators_that_track([folder / 'Raw' / 'Data.csv'], 1)
+        file.write_text('new\n', encoding='utf-8')
+        new = folder / 'raw' / 'new.csv'
+        new.write_text('new\n', encoding='utf-8')
+        batch = [
+            native_event(file, MODIFIED),
+            native_event(new, CREATED | MODIFIED),
+        ]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, folder) == [
+            'modified Raw/Data.csv',
+            'closed Raw/Data.csv',
+            'created Raw/new.csv',
+            'modified Raw/new.csv',
+            'closed Raw/new.csv',
+        ]
+
+    def test_a_path_tracked_later_in_another_case_replaces_the_known_one(
+            self,
+            folder_that_ignores_case: Path,
+    ) -> None:
+        folder = folder_that_ignores_case
+        file = folder / 'data.csv'
+        file.touch()
+        translator = Translator()
+        translator.translate([native_event(file, CREATED)])
+        translator.states.pin([folder / 'Data.csv'])
+        file.write_text('new\n', encoding='utf-8')
+        events: list[FileSystemEvent] = translator.translate([native_event(file, MODIFIED)])
+        assert event_labels(events, folder) == ['modified Data.csv', 'closed Data.csv']
+
+    def test_a_folder_tracked_later_in_another_case_takes_its_files_along(
+            self,
+            folder_that_ignores_case: Path,
+    ) -> None:
+        folder = folder_that_ignores_case
+        file = folder / 'raw' / 'a.csv'
+        file.parent.mkdir()
+        file.touch()
+        translator = Translator()
+        batch = [
+            native_event(file.parent, CREATED | FOLDER),
+            native_event(file, CREATED),
+        ]
+        translator.translate(batch)
+        translator.states.pin([folder / 'Raw'])
+        file.write_text('new\n', encoding='utf-8')
+        events: list[FileSystemEvent] = translator.translate([native_event(file, MODIFIED)])
+        assert event_labels(events, folder) == ['modified Raw/a.csv', 'closed Raw/a.csv']
+
+    def test_names_that_the_volume_tells_apart_are_two_files(
+            self,
+            translator: Translator,
+            tmp_path: Path,
+    ) -> None:
+        if is_case_ignored_in(tmp_path):
+            pytest.skip('this volume does not tell names apart that differ only in case')
+        other = tmp_path / 'Data.csv'
+        other.write_text('new\n', encoding='utf-8')
+        batch = [native_event(other, CREATED | MODIFIED)]
+        events: list[FileSystemEvent] = translator.translate(batch)
+        assert event_labels(events, tmp_path) == [
+            'created Data.csv',
+            'modified Data.csv',
+            'closed Data.csv',
+        ]
 
 
 class TestDeletions:
