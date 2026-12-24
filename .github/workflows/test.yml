@@ -3,61 +3,12 @@ name: "macOS checks"
 on:
   push:
 
-env:
-  # fails on every platform, on slice/ai too
-  KNOWN: "--deselect tests/test_init.py::TestInit::test_the_message_opens_with_the_welcome_and_ends_with_the_paths"
-  TRACED: "-q -rfs --tb=short -p tests.fsevents_trace -p no:cacheprovider"
-
 jobs:
-  repeat:
+  old-files:
     strategy:
       fail-fast: false
       matrix:
-        os: ["macos-26-intel", "macos-latest", "macos-15-intel"]
-    runs-on: "${{ matrix.os }}"
-    timeout-minutes: 30
-    steps:
-      - uses: "actions/checkout@v4"
-      - uses: "actions/setup-python@v5"
-        with:
-          python-version: "3.12"
-      - run: "python -m pip install -q -e . --group dev"
-      - name: "Tests, five times"
-        run: "for i in 1 2 3 4 5; do echo \"== run $i\"; python -m pytest $TRACED $KNOWN || true; done"
-      - name: "Tests in the home folder"
-        run: "mkdir $HOME/tmp && TMPDIR=$HOME/tmp python -m pytest $TRACED $KNOWN || true"
-      - name: "Three test runs at once, twice"
-        run: |
-          for round in 1 2; do
-            for i in 1 2 3; do
-              python -m pytest $TRACED $KNOWN > "$RUNNER_TEMP/run-$round-$i.txt" 2>&1 &
-            done
-            wait
-          done
-          for file in "$RUNNER_TEMP"/run-*.txt; do echo "== $(basename $file)"; cat "$file"; done
-
-  writers:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ["macos-latest", "macos-26-intel"]
-    runs-on: "${{ matrix.os }}"
-    timeout-minutes: 25
-    steps:
-      - uses: "actions/checkout@v4"
-      - uses: "actions/setup-python@v5"
-        with:
-          python-version: "3.12"
-      - run: "python -m pip install -q --only-binary geopandas,pyogrio,shapely,pyproj,rasterio,numpy,pandas -e . --group dev geopandas rasterio zarr jupyter_server ipykernel"
-      - run: "python -m pip list"
-      - name: "Tests with GDAL and Jupyter, five times"
-        run: "for i in 1 2 3 4 5; do echo \"== run $i\"; python -m pytest $TRACED $KNOWN || true; done"
-
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ["macos-26-intel", "macos-latest"]
+        os: ["macos-15-intel", "macos-26-intel"]
     runs-on: "${{ matrix.os }}"
     timeout-minutes: 20
     steps:
@@ -65,59 +16,8 @@ jobs:
       - uses: "actions/setup-python@v5"
         with:
           python-version: "3.12"
-      - run: "python -m pip install -q -e . --group dev"
+      - run: "python -m pip install -q 'watchdog>=7.1'"
+      - name: "Files that are minutes or days old"
+        run: "python ai/examples/macos_old_files.py"
       - name: "Probe in the home folder"
         run: "python ai/examples/macos_probe.py $HOME"
-      - name: "Delays"
-        run: "python ai/examples/macos_delays.py $HOME"
-      - name: "Drops"
-        run: "python ai/examples/macos_drops.py $HOME 25000 || true"
-
-  disks:
-    runs-on: "macos-26-intel"
-    timeout-minutes: 30
-    steps:
-      - uses: "actions/checkout@v4"
-      - uses: "actions/setup-python@v5"
-        with:
-          python-version: "3.12"
-      - run: "python -m pip install -q -e . --group dev"
-      - name: "Tests and probe on other file systems"
-        run: |
-          number=0
-          for fs in "Case-sensitive APFS" "HFS+" "ExFAT"; do
-            number=$((number + 1))
-            echo "== $fs"
-            hdiutil create -quiet -size 600m -fs "$fs" -volname "disk$number" "$RUNNER_TEMP/disk$number.dmg" || continue
-            hdiutil attach "$RUNNER_TEMP/disk$number.dmg" || continue
-            mkdir "/Volumes/disk$number/tmp"
-            python ai/examples/macos_probe.py "/Volumes/disk$number/tmp" || true
-            TMPDIR="/Volumes/disk$number/tmp" python -m pytest $TRACED $KNOWN || true
-          done
-
-  before:
-    runs-on: "macos-15-intel"
-    timeout-minutes: 30
-    steps:
-      - uses: "actions/checkout@v4"
-      - uses: "actions/setup-python@v5"
-        with:
-          python-version: "3.12"
-      - run: "python -m pip install -q -e . --group dev"
-      - name: "The oldest watchdog the branch allows"
-        run: |
-          python -m pip install -q "watchdog==7.1.0"
-          python -m pytest $TRACED $KNOWN || true
-      - name: "Older watchdogs, which it does not allow"
-        run: |
-          for version in 7.0.0 6.0.0; do
-            echo "== watchdog $version"
-            python -m pip install -q "watchdog==$version" || continue
-            python -m pytest $TRACED $KNOWN || true
-          done
-      - name: "slice/ai, without the branch"
-        run: |
-          python -m pip install -q "watchdog==7.1.1"
-          git fetch -q --depth 1 origin 655b86ea637649b5749ea237d248b76ac6d92a0f
-          git checkout -q FETCH_HEAD
-          for i in 1 2; do echo "== run $i"; python -m pytest -q -rf --tb=no -p no:cacheprovider $KNOWN || true; done
