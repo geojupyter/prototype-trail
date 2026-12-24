@@ -46,15 +46,21 @@ def is_behind(observer: BaseObserver) -> bool:
     return is_behind
 
 
-def delivery_time(observer: BaseObserver) -> float:
+async def catch_up(
+        observer: BaseObserver,
+        folder: Path | None,
+) -> None:
     # ai: review docstring
     """
-    Return the seconds a change may take to reach an observer.
+    Wait until an observer has read every change made before the call.
 
-    It is 0 where the system queues a change as it is made. FSEvents on macOS delivers it later.
+    Only the one for macOS does so. FSEvents can deliver a change half a second late. The observer
+    sets the times of `folder`, which is Trail's own, and waits until it has read that. Any other
+    observer reads a change within milliseconds and is not waited for.
     """
-    out = getattr(observer, 'delivery_time', 0.0)
-    return out
+    wait = getattr(observer, 'catch_up', None)
+    if wait is not None:
+        await wait(folder)
 
 
 def pin(

@@ -256,6 +256,8 @@ def show_unicode_names(folder: Path) -> None:
                 'It is written as the decomposed name',
                 lambda: decomposed.write_text('longer\n', encoding='utf-8'),
             )
+            probe.show('It is renamed to the decomposed name', lambda: composed.rename(decomposed))
+            print('  the folder lists:', [ascii(name) for name in os.listdir(folder)])
 
 
 def show_links(folder: Path) -> None:

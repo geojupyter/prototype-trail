@@ -9,24 +9,12 @@ env:
   TRACED: "-q -rfs --tb=short -p tests.fsevents_trace -p no:cacheprovider"
 
 jobs:
-  idle:
+  stop:
     strategy:
       fail-fast: false
       matrix:
         os: ["macos-26-intel", "macos-15-intel", "macos-latest"]
     runs-on: "${{ matrix.os }}"
-    timeout-minutes: 20
-    steps:
-      - uses: "actions/checkout@v4"
-      - uses: "actions/setup-python@v5"
-        with:
-          python-version: "3.12"
-      - run: "python -m pip install -q 'watchdog>=7.1'"
-      - name: "Delays after quiet times"
-        run: "python ai/examples/macos_idle.py $HOME"
-
-  drops:
-    runs-on: "macos-15-intel"
     timeout-minutes: 25
     steps:
       - uses: "actions/checkout@v4"
@@ -34,7 +22,46 @@ jobs:
         with:
           python-version: "3.12"
       - run: "python -m pip install -q -e . --group dev"
-      - name: "Drops"
-        run: "python ai/examples/macos_drops.py $HOME 25000 || true"
+      - name: "Order of the mark"
+        run: "python ai/examples/macos_order.py $HOME || true"
+      - name: "Changes right before a stop, with the fixed wait and with the mark"
+        run: |
+          git fetch -q --depth 1 origin 9016d75a423871055a229a153e6460bd3c67dbf6
+          git worktree add -q -f "$RUNNER_TEMP/fixed" FETCH_HEAD
+          for i in 1 2; do
+            PYTHONPATH="$RUNNER_TEMP/fixed/src" python ai/examples/macos_stop.py "$HOME" || true
+            python ai/examples/macos_stop.py "$HOME" || true
+          done
       - name: "Tests"
         run: "for i in 1 2 3; do echo \"== run $i\"; python -m pytest $TRACED $KNOWN || true; done"
+
+  disks:
+    runs-on: "macos-26-intel"
+    timeout-minutes: 25
+    steps:
+      - uses: "actions/checkout@v4"
+      - uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.12"
+      - run: "python -m pip install -q -e . --group dev"
+      - name: "Names on a disk that tells cases apart"
+        run: |
+          hdiutil create -quiet -size 600m -fs "Case-sensitive APFS" -volname "disk1" "$RUNNER_TEMP/disk1.dmg"
+          hdiutil attach "$RUNNER_TEMP/disk1.dmg"
+          mkdir -p /Volumes/disk1/tmp/unicode
+          python - <<'PROBE'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'ai/examples')
+          from macos_probe import show_disk, show_unicode_names
+          folder = Path('/Volumes/disk1/tmp/unicode')
+          show_disk(folder)
+          show_unicode_names(folder)
+          PROBE
+          TMPDIR=/Volumes/disk1/tmp python -m pytest $TRACED tests/macos || true
+      - name: "Tests on ExFAT"
+        run: |
+          hdiutil create -quiet -size 600m -fs "ExFAT" -volname "disk2" "$RUNNER_TEMP/disk2.dmg"
+          hdiutil attach "$RUNNER_TEMP/disk2.dmg"
+          mkdir /Volumes/disk2/tmp
+          TMPDIR=/Volumes/disk2/tmp python -m pytest $TRACED $KNOWN || true
