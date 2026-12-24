@@ -1,0 +1,184 @@
+from __future__ import annotations
+
+import pytest
+
+# FSEvents exists only on macOS. `tests/fsevents_simulation.py` stands in for it on Linux
+pytest.importorskip('_watchdog_fsevents', reason='there is no FSEvents')
+
+import os
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+from watchdog.events import FileSystemEvent, FileSystemEventHandler
+
+from trail.macos.observer import MacObserver
+
+from .labels import event_labels
+
+
+class EventCollector(FileSystemEventHandler):
+    """The handler that keeps every event, labelled with its paths relative to a folder."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.labels: list[str] = []
+
+    def on_any_event(self, event: FileSystemEvent) -> None:
+        """Keep the event."""
+        self.labels += event_labels([event], self.folder)
+
+    def wait_for_label(self, label: str) -> None:
+        """Wait until an event with this label arrived. Raise AssertionError after 5 seconds."""
+        deadline = time.monotonic() + 5
+        while label not in self.labels:
+            assert time.monotonic() < deadline, f'{label!r} is not in {self.labels}'
+            time.sleep(0.01)
+
+
+@pytest.fixture
+def observer() -> Iterator[MacObserver]:
+    """A running observer that watches nothing yet. It is stopped after the test."""
+    out = MacObserver()
+    out.start()
+    yield out
+    out.stop()
+    out.join(5)
+    assert not out.is_alive()
+
+
+@pytest.fixture
+def collector(tmp_path: Path) -> EventCollector:
+    """A handler that keeps every event, labelled relative to `tmp_path`."""
+    out = EventCollector(tmp_path)
+    return out
+
+
+@pytest.fixture
+def data(tmp_path: Path) -> Path:
+    """The file `data.csv`, which exists before anything is watched."""
+    out = tmp_path / 'data.csv'
+    out.write_text('old\n', encoding='utf-8')
+    return out
+
+
+class TestMacObserver:
+    """The events that real changes become."""
+
+    def test_a_missing_folder_is_refused(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            tmp_path: Path,
+    ) -> None:
+        # FSEvents would accept it and report nothing
+        with pytest.raises(FileNotFoundError):
+            observer.schedule(collector, str(tmp_path / 'missing'), recursive=True)
+        assert not observer.emitters
+
+    def test_a_write_is_reported_once_the_file_is_closed(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        observer.states.pin([data])
+        observer.schedule(collector, str(tmp_path), recursive=True)
+        # macOS can tell a new watch that the file was made a moment ago
+        time.sleep(observer.delivery_time)
+        with data.open('a', encoding='utf-8') as file:
+            file.write('new\n')
+            file.flush()
+            os.fsync(file.fileno())
+            time.sleep(observer.delivery_time)
+            assert collector.labels == []
+        collector.wait_for_label('closed data.csv')
+        assert collector.labels == ['modified data.csv', 'closed data.csv']
+
+    def test_a_rename_is_one_move(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        observer.states.pin([data])
+        observer.schedule(collector, str(tmp_path), recursive=True)
+        data.rename(tmp_path / 'renamed.csv')
+        collector.wait_for_label('moved data.csv renamed.csv')
+        assert collector.labels == ['moved data.csv renamed.csv']
+
+    def test_a_rename_between_two_watches_is_one_move(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            tmp_path: Path,
+    ) -> None:
+        raw = tmp_path / 'raw' / 'a.csv'
+        clean = tmp_path / 'clean' / 'a.csv'
+        raw.parent.mkdir()
+        clean.parent.mkdir()
+        raw.write_text('a\n', encoding='utf-8')
+        observer.states.pin([raw, clean.parent])
+        for folder in (raw.parent, clean.parent):
+            observer.schedule(collector, str(folder), recursive=False)
+        raw.rename(clean)
+        collector.wait_for_label('moved raw/a.csv clean/a.csv')
+        # neither watch adds a deletion or a creation once the old path is held no longer
+        time.sleep(observer.translator.hold + observer.delivery_time)
+        assert collector.labels == ['moved raw/a.csv clean/a.csv']
+
+    def test_a_file_renamed_onto_a_tracked_one_does_not_delete_it(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        observer.states.pin([data])
+        observer.schedule(collector, str(tmp_path), recursive=True)
+        staged = tmp_path / 'data.tmp'
+        staged.write_text('saved by a program\n', encoding='utf-8')
+        staged.replace(data)
+        time.sleep(observer.translator.hold + observer.delivery_time)
+        assert 'deleted data.csv' not in collector.labels
+        assert 'created data.csv' not in collector.labels
+        # it is a write of `data.csv` if its event comes a batch before the one of `data.tmp`
+        saves = {'moved data.tmp data.csv', 'closed data.csv'}
+        assert saves & set(collector.labels)
+
+    def test_a_new_file_is_created_once(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            tmp_path: Path,
+    ) -> None:
+        observer.schedule(collector, str(tmp_path), recursive=True)
+        new = tmp_path / 'new.csv'
+        new.write_text('new\n', encoding='utf-8')
+        collector.wait_for_label('closed new.csv')
+        # FSEvents says again that it was created when it is deleted
+        new.unlink()
+        collector.wait_for_label('deleted new.csv')
+        assert collector.labels.count('created new.csv') == 1
+        assert collector.labels[-1] == 'deleted new.csv'
+
+    def test_a_watch_that_is_not_recursive_leaves_out_what_is_deeper(
+            self,
+            observer: MacObserver,
+            collector: EventCollector,
+            tmp_path: Path,
+    ) -> None:
+        deep = tmp_path / 'deep'
+        deep.mkdir()
+        observer.schedule(collector, str(tmp_path), recursive=False)
+        (deep / 'inner.csv').write_text('inner\n', encoding='utf-8')
+        (tmp_path / 'outer.csv').write_text('outer\n', encoding='utf-8')
+        collector.wait_for_label('closed outer.csv')
+        time.sleep(observer.delivery_time)
+        assert not [
+            label
+            for label in collector.labels
+            if 'inner.csv' in label
+        ]

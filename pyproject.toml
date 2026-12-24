@@ -11,6 +11,8 @@ dependencies = [
     "psutil>=5.9",
     "tornado>=6.4",
     "watchdog>=6.0",
+    # 6.0 starts a watch on macOS before it can see changes
+    "watchdog>=7.1; sys_platform == 'darwin'",
 ]
 authors = [
     { name = "Maryam Hosseini", email = "maryamh@berkeley.edu" },

@@ -9,4 +9,6 @@ deleted and created. These modules compare each path with what it held before.
 - `states` keeps what each path held when it was last looked at.
 - `translate` turns what FSEvents gives into watchdog's events. It holds the rules, and makes no
   macOS call.
+- `observer` is the watchdog observer built from these. It can only be imported on macOS.
+  `trail.observer` picks it there.
 """

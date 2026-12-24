@@ -32,12 +32,12 @@ from watchdog.events import (
     FileSystemEvent,
     FileSystemEventHandler,
 )
-from watchdog.observers import Observer
 
 from trail import fmt
 from trail.asset import Asset, DirAsset
 from trail.event import OPS, DirectoryAccessEvent, FileAccessEvent, WatchdogEvent
 from trail.node import Node
+from trail.observer import is_behind, observer_for, pin
 from trail.offtrail import decide as offtrail_decision
 from trail.session import Session
 
@@ -970,7 +970,7 @@ class WatchdogSession(Session):
         self.is_closing = False
         self.woken = asyncio.Event()
         self.handler = Handler(self)
-        self.observer = Observer()
+        self.observer = observer_for(self)
         self.watches = Watches(self)
         self.last = 0.0
         self.protected = frozenset()
@@ -1081,7 +1081,8 @@ class WatchdogSession(Session):
         - `protected` holds the watched directories and parents of tracked assets.
         - `ignore_rule` decides ignored directories from the `.offtrail` rules and the Dir paths.
 
-        Each value is replaced whole, never changed in place.
+        Each value is replaced whole, never changed in place. The observer is also told the paths of
+        the Dirs and assets.
         """
         self.roots = {
             str(asset.path): (asset.id, re.compile(asset.children, re.IGNORECASE))
@@ -1096,6 +1097,11 @@ class WatchdogSession(Session):
             project=offtrail.project,
             roots=frozenset(self._trail.dirs.path2entry),
         )
+        paths = (
+            entry.path
+            for entry in self._trail.entries
+        )
+        pin(self.observer, paths)
 
     async def stop(self) -> None:
         # ai: review docstring
@@ -1133,7 +1139,7 @@ class WatchdogSession(Session):
         # what the observer already read is dispatched to the handler before it stops
         while (
                 observer.is_alive()
-                and observer.event_queue.unfinished_tasks
+                and is_behind(observer)
                 and time.monotonic() < deadline
         ):
             await asyncio.sleep(0.01)
