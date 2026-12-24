@@ -225,28 +225,35 @@ class TestWrites:
 class TestSaves:
     """A program that saves a tracked file by putting another file in its place."""
 
-    @pytest.mark.parametrize('is_old_inode', [False, True])
+    @pytest.mark.parametrize('named', [('new', 'old'), ('old', 'new'), ('new',), ('old',)])
+    @pytest.mark.parametrize('is_split', [False, True])
     def test_a_file_renamed_onto_a_tracked_one_replaces_it(
             self,
             translator: Translator,
             data: Path,
             tmp_path: Path,
-            is_old_inode: bool,
+            named: tuple[str, ...],
+            is_split: bool,
     ) -> None:
-        old = data.stat().st_ino
+        inodes = dict(old=data.stat().st_ino)
         staged = tmp_path / 'data.tmp'
         staged.write_text('saved by a program\n', encoding='utf-8')
-        new = staged.stat().st_ino
+        inodes['new'] = staged.stat().st_ino
         staged.replace(data)
-        # which of the two items FSEvents names at the tracked path is not documented
-        named = new
-        if is_old_inode:
-            named = old
-        batch = [
-            native_event(staged, CREATED | MODIFIED | RENAMED, new),
-            native_event(data, RENAMED, named),
-        ]
-        events: list[FileSystemEvent] = translator.translate(batch)
+        batch = [native_event(staged, CREATED | MODIFIED | RENAMED, inodes['new'])]
+        # macOS 15 names both items at the tracked path. That is not documented
+        for item in named:
+            native = native_event(data, RENAMED, inodes[item])
+            batch.append(native)
+        batches = [batch]
+        if is_split:
+            batches = [
+                [native]
+                for native in batch
+            ]
+        events: list[FileSystemEvent] = []
+        for batch in batches:
+            events += translator.translate(batch)
         assert event_labels(events, tmp_path) == [
             'modified data.tmp',
             'closed data.tmp',
