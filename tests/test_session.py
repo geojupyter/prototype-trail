@@ -14,6 +14,7 @@ import pytest
 from watchdog.events import FileModifiedEvent, FileMovedEvent, FileOpenedEvent
 
 from trail import Trail
+from trail.asset import Asset
 from trail.event import AddAssetEvent, Event, WatchdogEvent
 from trail.watchdog import Arrival
 
@@ -54,7 +55,7 @@ class TestSession:
                 await asyncio.sleep(0.01)
 
     @staticmethod
-    def deletion_events(events: list[Event]) -> list[Event]:
+    def deletion_events(events: list[Event]) -> list[WatchdogEvent]:
         """The watchdog events that report a deletion."""
         return [
             event
@@ -67,14 +68,14 @@ class TestSession:
         with self.folder_with_three_csvs() as root:
             csv = root / 'a.csv'
             trail = Trail(root, ontrail=None)
-            entry = trail.ontrail(csv)
+            entry: Asset = trail.ontrail(csv)
             session = trail.watchdog.session
             session.prepare(LoopThatCountsWakeups())
             moment = datetime(2026, 1, 2, 3, 4, 5, 678000, UTC)
             arrival = Arrival(at=moment.timestamp(), event=FileOpenedEvent(str(csv)))
             session.put(arrival)
             assert not session.consume()
-            event = trail.events.select[-1]
+            event: WatchdogEvent = trail.events.select[-1]
             assert isinstance(event, WatchdogEvent)
             assert event.entry is entry
             assert event.event_type == 'opened'
@@ -140,7 +141,7 @@ class TestSession:
 
             async def run() -> None:
                 trail = Trail(root, ontrail=None)
-                asset = trail.ontrail(csv)
+                asset: Asset = trail.ontrail(csv)
                 previous = len(trail.events)
 
                 def is_asset_modification_logged() -> bool:
@@ -327,6 +328,7 @@ class TestSession:
                 thread = threading.Thread(target=trail.ontrail, args=(csv,))
                 thread.start()
                 event = await asyncio.wait_for(waiting, 1)
+                assert isinstance(event, AddAssetEvent)
                 thread.join()
                 assert isinstance(event, AddAssetEvent)
                 assert event.entry is trail.assets[csv]

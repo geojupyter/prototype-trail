@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 import warnings
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import ExitStack, asynccontextmanager, contextmanager, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -63,7 +63,9 @@ class TestDirectoryAccessEvent:
             cube.mkdir()
             (cube / 'zarr.json').write_text('{}', encoding='utf-8')
             trail = Trail(root, ontrail=None)
-            yield trail, trail.ontrail(cube)
+            asset = trail.ontrail(cube)
+            assert isinstance(asset, DirAsset)
+            yield trail, asset
 
     @staticmethod
     def build_unlogged_access_event(asset: DirAsset) -> DirectoryAccessEvent:
@@ -84,7 +86,7 @@ class TestDirectoryAccessEvent:
 
     def test_an_access_survives_a_reload(self) -> None:
         with self.trail_with_tracked_zarr_cube() as (trail, asset):
-            event = self.build_unlogged_access_event(asset)
+            event: DirectoryAccessEvent = self.build_unlogged_access_event(asset)
             assert event.apply(trail) is asset
             restored = Trail(trail.dir)
             replayed = restored.events[event.id]
@@ -99,7 +101,7 @@ class TestDirectoryAccessEvent:
 
     def test_an_access_is_one_line_of_the_log(self) -> None:
         with self.trail_with_tracked_zarr_cube() as (trail, asset):
-            event = self.build_unlogged_access_event(asset)
+            event: DirectoryAccessEvent = self.build_unlogged_access_event(asset)
             event.apply(trail)
             lines = trail.events.jsonl.path.read_text(encoding='utf-8').splitlines()
             record = json.loads(lines[-1])
@@ -126,7 +128,7 @@ class TestDirectoryAccessEvent:
             pipe = stack.enter_context(create_pipe_input())
             stack.enter_context(create_app_session(input=pipe, output=DummyOutput()))
             console = Console(trail, asset.directory)
-            event = self.build_unlogged_access_event(asset)
+            event: DirectoryAccessEvent = self.build_unlogged_access_event(asset)
             event.apply(trail)
             with redirect_stdout(io.StringIO()):
                 console.run.drain()
@@ -148,7 +150,7 @@ class TestDirectoryAccessEvent:
 
     def test_cls_finds_accesses_and_their_base(self) -> None:
         with self.trail_with_tracked_zarr_cube() as (trail, asset):
-            event = self.build_unlogged_access_event(asset)
+            event: DirectoryAccessEvent = self.build_unlogged_access_event(asset)
             event.apply(trail)
             events = trail.events
             assert list(events.select('cls=DirectoryAccessEvent')) == [event]
@@ -178,6 +180,7 @@ class TestAccesses:
             node.write_all_files_if_missing()
             trail = Trail(playground.path, ontrail=None)
             asset = trail.ontrail(node.path)
+            assert isinstance(asset, DirAsset)
             session = trail.watchdog.session
             session.prepare(LoopThatIgnoresWakeups())
             session.publish()
@@ -384,6 +387,7 @@ class TestAccessesWatched:
                 async with self.trail_opener_with_short_delays() as open_trail:
                     trail = open_trail(playground.path)
                     asset = trail.assets[playground.zarr_store.path]
+                    assert isinstance(asset, DirAsset)
                     previous = len(trail.events)
                     playground.zarr_store.read_files()
                     await self.wait_until(lambda: self.directory_accesses_after(trail, previous))
@@ -452,6 +456,7 @@ class TestAccessesWatched:
                 async with self.trail_opener_with_short_delays() as open_trail:
                     trail = open_trail(playground.path)
                     asset = trail.assets[safe.path]
+                    assert isinstance(asset, DirAsset)
                     previous = len(trail.events)
                     safe.read_files('GRANULE/L2A_T33UUP/IMG_DATA/R10m/T33UUP_B04_10m.jp2')
                     await self.wait_until(lambda: self.directory_accesses_after(trail, previous))
@@ -476,10 +481,11 @@ class TestAccessesWatched:
                 previous = len(trail.events)
                 playground.zarr_store.write_files('arr/c/0/0')
                 playground.file_geodatabase.write_files('a00000009.gdbtable')
-                assets = [
-                    trail.assets[playground.zarr_store.path],
-                    trail.assets[playground.file_geodatabase.path],
-                ]
+                zarr = trail.assets[playground.zarr_store.path]
+                assert isinstance(zarr, DirAsset)
+                gdb = trail.assets[playground.file_geodatabase.path]
+                assert isinstance(gdb, DirAsset)
+                assets: list[DirAsset] = [zarr, gdb]
                 await self.wait_until(
                     lambda: all(
                         asset.access.seen is not None
@@ -487,7 +493,7 @@ class TestAccessesWatched:
                     )
                 )
                 await trail.watchdog.session.stop()
-                entries = [
+                entries: list[DirAsset | None] = [
                     access.entry
                     for access in self.directory_accesses_after(trail, previous)
                 ]
@@ -501,6 +507,7 @@ class TestAccessesWatched:
             playground.zarr_store.write_all_files_if_missing()
             trail = Trail(playground.path)
             asset = trail.assets[playground.zarr_store.path]
+            assert isinstance(asset, DirAsset)
             previous = len(trail.events)
 
             async def run() -> None:
@@ -527,7 +534,16 @@ class TestLifecycle:
     wait_until = staticmethod(TestAccessesWatched.wait_until)
 
     @staticmethod
-    def event_labels(events: list[Event]) -> list[str]:
+    def watchdog_events_after(trail: Trail, previous: int) -> list[WatchdogEvent]:
+        """The events after the first `previous`, each one checked to be a watchdog event."""
+        out = []
+        for event in trail.events.select[previous:]:
+            assert isinstance(event, WatchdogEvent)
+            out.append(event)
+        return out
+
+    @staticmethod
+    def event_labels(events: Iterable[Event]) -> list[str]:
         """Name each event: `access`, the watchdog event type, or the class name."""
         out = []
         for event in events:
@@ -561,6 +577,7 @@ class TestLifecycle:
                 async with self.trail_opener_with_short_delays() as open_trail:
                     trail = open_trail(playground.path)
                     asset = trail.assets[store.path]
+                    assert isinstance(asset, DirAsset)
                     previous = len(trail.events)
                     store.write_files('arr/c/0/0')
                     store.delete_from_disk()
@@ -568,7 +585,7 @@ class TestLifecycle:
                         lambda: 'deleted' in self.event_labels(trail.events.select[previous:])
                     )
                     await asyncio.sleep(0.2)
-                    recorded = list(trail.events.select[previous:])
+                    recorded: list[WatchdogEvent] = self.watchdog_events_after(trail, previous)
                     assert self.event_labels(recorded) == ['access', 'deleted']
                     assert all(
                         event.entry is asset
@@ -590,12 +607,13 @@ class TestLifecycle:
                 async with self.trail_opener_with_short_delays() as open_trail:
                     trail = open_trail(playground.path)
                     asset = trail.assets[store.path]
+                    assert isinstance(asset, DirAsset)
                     previous = len(trail.events)
                     # as to_zarr(mode='w') does
                     store.delete_then_write_all_files()
                     await self.wait_until(lambda: len(trail.events.select[previous:]) >= 4)
                     await asyncio.sleep(0.2)
-                    recorded = list(trail.events.select[previous:])
+                    recorded: list[WatchdogEvent] = self.watchdog_events_after(trail, previous)
                     assert self.event_labels(recorded) == ['access', 'deleted', 'created', 'access']
                     assert all(
                         event.entry is asset
@@ -619,11 +637,12 @@ class TestLifecycle:
                 async with self.trail_opener_with_short_delays() as open_trail:
                     trail = open_trail(playground.path)
                     asset = trail.assets[store.path]
+                    assert isinstance(asset, DirAsset)
                     previous = len(trail.events)
                     store.write_files('arr/c/0/0')
                     store.path.rename(renamed)
                     await self.wait_until(lambda: asset.path == renamed)
-                    recorded = list(trail.events.select[previous:])
+                    recorded: list[WatchdogEvent] = self.watchdog_events_after(trail, previous)
                     assert self.event_labels(recorded) == ['access', 'moved']
                     assert recorded[0].src_path == str(store.path)
                     assert recorded[1].dest_path == str(renamed)
@@ -657,11 +676,12 @@ class TestLifecycle:
                     # the deletion at the source comes half a second after the creation
                     trail.watchdog.session.settle = 0.55
                     asset = trail.assets[store.path]
+                    assert isinstance(asset, DirAsset)
                     previous = len(trail.events)
                     store.path.rename(moved)
                     await self.wait_until(lambda: asset.path == moved)
                     await trail.watchdog.session.stop()
-                    recorded = list(trail.events.select[previous:])
+                    recorded: list[WatchdogEvent] = self.watchdog_events_after(trail, previous)
                     # watchdog also reports each file of the store created at the destination,
                     # and those it reports after the loop has handed the new root to the handler
                     # are counted into an access there
@@ -698,13 +718,14 @@ class TestLifecycle:
                 async with self.trail_opener_with_short_delays() as open_trail:
                     trail = open_trail(playground.path)
                     asset = trail.assets[old]
+                    assert isinstance(asset, DirAsset)
                     previous = len(trail.events)
                     with warnings.catch_warnings(record=True):
                         warnings.simplefilter('always')
                         store.write_files('arr/c/0/0')
                         data.path.rename(renamed)
                         await self.wait_until(lambda: asset.path == renamed / 'cube.zarr')
-                    recorded = list(trail.events.select[previous:])
+                    recorded: list[WatchdogEvent] = self.watchdog_events_after(trail, previous)
                     assert self.event_labels(recorded)[0] == 'access'
                     assert recorded[0].src_path == str(old)
                     assert recorded[0].entry is asset
@@ -754,6 +775,7 @@ class TestConsole:
             stack.enter_context(create_app_session(input=pipe, output=DummyOutput()))
             trail = Trail(playground.path, ontrail=None)
             asset = trail.ontrail(store.path)
+            assert isinstance(asset, DirAsset)
             trail.watchdog.session.debounce = 0
             # nothing closes by itself, so stop() closes it as the console exits
             trail.watchdog.session.idle_gap = 60

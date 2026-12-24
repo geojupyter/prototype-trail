@@ -8,6 +8,8 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from trail import Trail
+from trail.asset import Asset
+from trail.dir import Dir
 
 
 class TestEntries:
@@ -28,8 +30,8 @@ class TestEntries:
     def test_a_lookup_finds_either_kind_by_id_and_by_path(self) -> None:
         with self.project_with_data_folder_and_new_csv() as root:
             trail = Trail(root)
-            directory = trail.dirs[root / 'data']
-            asset = trail.assets[root / 'new.csv']
+            directory: Dir = trail.dirs[root / 'data']
+            asset: Asset = trail.assets[root / 'new.csv']
             assert trail.entries[directory.id] is directory
             assert trail.entries[root / 'data'] is directory
             assert trail.entries[asset.id] is asset
@@ -49,8 +51,8 @@ class TestEntries:
     def test_in_holds_for_an_entry_an_id_and_a_path(self) -> None:
         with self.project_with_data_folder_and_new_csv() as root:
             trail = Trail(root)
-            directory = trail.dirs[root / 'data']
-            asset = trail.assets[root / 'new.csv']
+            directory: Dir = trail.dirs[root / 'data']
+            asset: Asset = trail.assets[root / 'new.csv']
             assert directory in trail.entries
             assert asset in trail.entries
             assert asset.id in trail.entries

@@ -10,7 +10,7 @@ import pytest
 
 from trail import Trail
 from trail.asset import EVERYTHING, Asset, DirAsset
-from trail.event import AddAssetEvent, RemoveAssetEvent
+from trail.event import AddAssetEvent, Event, RemoveAssetEvent
 
 # the temporary name zarr writes a key to before renaming it into place
 PARTIAL = '.0123456789abcdef0123456789abcdef.partial'
@@ -55,15 +55,15 @@ class TestDirAssets:
                 root / 'dataset.csv': None,
                 root / 'cube.zarr': '*.zarr',
             }
-            added = trail.assets.add(requested)
+            added: list[Asset] = trail.assets.add(requested)
             assert type(added[0]) is Asset
             assert isinstance(added[1], DirAsset)
-            expected = [
+            expected: list[Asset] = [
                 trail.assets[path]
                 for path in requested
             ]
             assert added == expected
-            events = list(trail.events)
+            events: list[Event] = list(trail.events)
             assert all(
                 isinstance(event, AddAssetEvent)
                 for event in events
@@ -84,8 +84,10 @@ class TestDirAssets:
         with self.folder_with_zarr_cube_and_tables() as root:
             trail = Trail(root, ontrail=None)
             cube = trail.ontrail(root / 'cube.zarr')
+            assert isinstance(cube, DirAsset)
             table = trail.ontrail(root / 'table')
-            csv = trail.ontrail(root / 'dataset.csv')
+            assert isinstance(table, DirAsset)
+            csv: Asset = trail.ontrail(root / 'dataset.csv')
             assert isinstance(cube, DirAsset)
             assert isinstance(table, DirAsset)
             assert type(csv) is Asset
@@ -98,7 +100,8 @@ class TestDirAssets:
         with self.folder_with_zarr_cube_and_tables() as root:
             trail = Trail(root, ontrail=None)
             cube = trail.ontrail(root / 'cube.zarr')
-            csv = trail.ontrail(root / 'dataset.csv')
+            assert isinstance(cube, DirAsset)
+            csv: Asset = trail.ontrail(root / 'dataset.csv')
             restored = Trail(root)
             assert isinstance(restored.assets[cube.id], DirAsset)
             assert restored.assets[root / 'cube.zarr'].id == cube.id
@@ -189,6 +192,7 @@ class TestDirAssets:
                 with pytest.raises(ValueError, match=f'part of {cube}'):
                     trail.ontrail(path)
             table = trail.ontrail(root / 'table')
+            assert isinstance(table, DirAsset)
             with pytest.raises(ValueError, match='part of'):
                 trail.ontrail(table.path / 'part-0.csv')
             assert len(trail.assets) == 2
@@ -200,7 +204,7 @@ class TestDirAssets:
             notes.write_text('a\n', encoding='utf-8')
             trail = Trail(root, ontrail=None)
             trail.ontrail(cube)
-            asset = trail.ontrail(notes)
+            asset: Asset = trail.ontrail(notes)
             assert type(asset) is Asset
             assert trail.assets[notes] is asset
 
@@ -208,15 +212,15 @@ class TestDirAssets:
         with self.folder_with_zarr_cube_and_tables() as root:
             table = root / 'table'
             trail = Trail(root, ontrail=None)
-            part = trail.ontrail(table / 'part-0.csv')
-            outside = trail.ontrail(root / 'dataset.csv')
+            part: Asset = trail.ontrail(table / 'part-0.csv')
+            outside: Asset = trail.ontrail(root / 'dataset.csv')
             absorbed = 'tracking table whole untracks 1 asset inside it'
             with pytest.warns(UserWarning, match=absorbed):
                 trail.ontrail(table)
             assert table / 'part-0.csv' not in trail.assets
             assert trail.assets[root / 'dataset.csv'] is outside
-            removal = trail.events.select[-2]
-            addition = trail.events.select[-1]
+            removal: RemoveAssetEvent = trail.events.select[-2]
+            addition: AddAssetEvent = trail.events.select[-1]
             assert isinstance(removal, RemoveAssetEvent)
             assert removal.entry is part
             assert isinstance(addition, AddAssetEvent)
