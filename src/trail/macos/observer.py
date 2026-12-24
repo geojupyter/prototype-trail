@@ -140,7 +140,12 @@ class MacObserver(FSEventsObserver):
 
     def dispatch_events(self, event_queue: EventQueue) -> None:
         # ai: review docstring
-        """Dispatch the events of the next batch, or the deletions that are due before it comes."""
+        """
+        Dispatch the events of the next batch, and what is due without one.
+
+        A path that vanished is given up only if no batch is waiting. The next one may tell where
+        the item went.
+        """
         timeout = self.translator.remaining()
         try:
             entry = event_queue.get(timeout=timeout)
@@ -158,7 +163,8 @@ class MacObserver(FSEventsObserver):
                 events = self.translator.translate(natives, watch.is_recursive)
             except Exception:
                 logger.exception('a batch of FSEvents could not be translated')
-        events += self.translator.expire()
+        if event_queue.empty():
+            events += self.translator.expire()
         self._dispatch(events)
         self.is_dispatching = False
         if entry is not None:

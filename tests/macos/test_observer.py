@@ -12,11 +12,12 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
+from watchdog.observers.api import ObservedWatch
 
 from trail import Trail
 from trail.event import FileAccessEvent, WatchdogEvent
 from trail.macos.observer import MacObserver, _MacEmitter
-from trail.macos.translate import Flag
+from trail.macos.translate import Flag, Native
 
 from .labels import event_labels
 
@@ -236,23 +237,47 @@ class TestMacObserver:
             if 'inner.csv' in label
         ]
 
-    def test_dropped_events_are_told_of_the_watched_folder(
+    @pytest.mark.parametrize('is_recursive', [False, True])
+    def test_dropped_events_are_told_of_a_folder_watched_with_all_in_it(
             self,
             observer: MacObserver,
             collector: EventCollector,
             tmp_path: Path,
+            is_recursive: bool,
     ) -> None:
-        observer.states.pin([tmp_path])
-        observer.schedule(collector, str(tmp_path), recursive=False)
+        observer.schedule(collector, str(tmp_path), recursive=is_recursive)
         [emitter] = observer.emitters
         assert isinstance(emitter, _MacEmitter)
-        # no test can make macOS drop events, so the batches are built
+        # it takes 100,000 files to make macOS drop events, so the batch is built. macOS can name a
+        # folder above the watched one
         flags: list[int] = [Flag.MUST_SCAN | Flag.IS_DIRECTORY]
-        emitter.events_callback([str(tmp_path / 'deep')], [None], flags, [0])
-        # macOS can name a folder above the watched one
         emitter.events_callback([os.sep], [None], flags, [0])
-        collector.wait_for_label('modified .')
-        assert collector.labels == ['modified .']
+        # its events come in a later batch
+        (tmp_path / 'later.csv').write_text('new\n', encoding='utf-8')
+        collector.wait_for_label('closed later.csv')
+        assert ('modified .' in collector.labels) == is_recursive
+
+    def test_a_vanished_path_is_not_given_up_while_a_batch_waits(
+            self,
+            collector: EventCollector,
+            data: Path,
+            tmp_path: Path,
+    ) -> None:
+        # it is not started, so the test takes the place of its thread
+        observer = MacObserver()
+        observer.translator.hold = 0
+        observer.states.pin([data])
+        watch = ObservedWatch(str(tmp_path), recursive=True)
+        observer.add_handler_for_watch(collector, watch)
+        renamed = tmp_path / 'renamed.csv'
+        inode = data.stat().st_ino
+        data.rename(renamed)
+        for path in (data, renamed):
+            native = Native(path=str(path), inode=inode, flags=Flag.RENAMED)
+            observer.event_queue.put(([native], watch))
+        while not observer.event_queue.empty():
+            observer.dispatch_events(observer.event_queue)
+        assert collector.labels == ['moved data.csv renamed.csv']
 
 
 class TestIsHolding:

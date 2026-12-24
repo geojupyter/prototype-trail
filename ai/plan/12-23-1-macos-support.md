@@ -27,6 +27,7 @@ Each step is one commit and leaves the test suite passing, except for a test of 
 - [x] Step 9: A script that shows what a real Mac reports
 - [x] Step 10: Run the tests of writes, and the CI, on macOS
 - [x] Step 11: Keep a deletion that is found while a session stops
+- [x] Step 12: Look only as far as a watch goes after macOS dropped events
 - [ ] Open: Run the suite and the probe on a Mac
 - [ ] Open: One file tracked under two spellings
 
@@ -158,7 +159,7 @@ Many programs save by writing a temporary file and renaming it onto the old one.
 
 - [`_MacEmitter`](../../src/trail/macos/observer.py#L22) queues each batch as it is. FSEvents always reports everything below a folder. For a watch that is not recursive, the emitter keeps only the folder and what is directly in it.
 - [`schedule`](../../src/trail/macos/observer.py#L122) raises `FileNotFoundError` for a missing folder. Trail then warns that the folder is not watched. It also watches the folder under the name it has on the disk.
-- [`dispatch_events`](../../src/trail/macos/observer.py#L141) waits for the next batch, or until the `Translator` has something to report without one, such as a deletion after the half second.
+- [`dispatch_events`](../../src/trail/macos/observer.py#L141) waits for the next batch, or until the `Translator` has something to report without one, such as a deletion after the half second. It gives up a path that vanished only if no further batch is waiting, since the next one may tell where the item went.
 
 A batch that cannot be translated is logged as an error and skipped. An exception would otherwise end the only thread that serves all watches.
 
@@ -191,7 +192,9 @@ It also reports such a file as `opened`, so the session knows that a writer stil
 
 If too much happens at once, FSEvents drops events and names a folder to look at again. The `Translator` then compares every path that it knows in this folder ([`_recall`](../../src/trail/macos/translate.py#L318)). Writes, moves and deletions of tracked files are found this way.
 
-New files are not found, because the `Translator` does not know them. It reports the folder as `modified`, an event that Trail never gets otherwise. [`WatchdogSession.apply_directory`](../../src/trail/watchdog.py#L1584) then warns that changes were lost and scans the folder. watchdog 7.1.1 has an `EventsLostEvent` for Linux and Windows, which could end in the same method later.
+New files are not found, because the `Translator` does not know them. For a folder that is watched with everything in it, it reports the folder as `modified`, an event that Trail never gets otherwise. [`WatchdogSession.apply_directory`](../../src/trail/watchdog.py#L1584) then warns that changes were lost and scans the folder. watchdog 7.1.1 has an `EventsLostEvent` for Linux and Windows, which could end in the same method later.
+
+The parent of a project is different. It is watched only to see the project itself renamed or deleted, and it can be a home folder in which much happens that Trail has no interest in. If its events are dropped, the `Translator` compares only the known paths directly in it. The session does not warn or scan. The project has a watch of its own, which reports its own losses.
 
 ### Names that macOS does not tell apart
 
