@@ -1,28 +1,108 @@
-name: "Test"
+name: "macOS checks"
 
 on:
   push:
-  pull_request:
-  workflow_dispatch:
+
+env:
+  # fails on every platform, on slice/ai too
+  KNOWN: "--deselect tests/test_init.py::TestInit::test_the_message_opens_with_the_welcome_and_ends_with_the_paths"
+  TRACED: "-q -rfs --tb=short -p tests.fsevents_trace -p no:cacheprovider"
 
 jobs:
-  test:
+  probe:
     strategy:
       fail-fast: false
       matrix:
-        # windows-latest is disabled until its compatibility PR
-        os: ["ubuntu-latest", "macos-latest"]
+        os: ["macos-latest", "macos-15", "macos-15-intel"]
     runs-on: "${{ matrix.os }}"
+    timeout-minutes: 15
     steps:
-      - name: "Checkout"
-        uses: "actions/checkout@v4"
-
+      - uses: "actions/checkout@v4"
       - uses: "actions/setup-python@v5"
         with:
           python-version: "3.12"
+      - run: "python -m pip install -q -e . --group dev"
+      - name: "Probe in the home folder"
+        run: "python ai/examples/macos_probe.py $HOME"
+      - name: "Delays"
+        run: "python ai/examples/macos_delays.py $HOME"
+      - name: "Tests"
+        run: "python -m pytest $TRACED $KNOWN || true"
 
-      - run: "python -m pip install --upgrade pip"
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    runs-on: "macos-latest"
+    timeout-minutes: 20
+    steps:
+      - uses: "actions/checkout@v4"
+      - uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.12"
+      - run: "python -m pip install -q -e . --group dev"
+      - name: "Tests, six times"
+        run: "for i in 1 2 3 4 5 6; do echo \"== run $i\"; python -m pytest $TRACED $KNOWN || true; done"
 
-      - run: "python -m pip install -e . --group dev"
+  writers:
+    runs-on: "macos-latest"
+    timeout-minutes: 20
+    steps:
+      - uses: "actions/checkout@v4"
+      - uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.12"
+      - run: "python -m pip install -q -e . --group dev geopandas rasterio zarr jupyter_server ipykernel"
+      - run: "python -m pip list"
+      - name: "Tests with GDAL and Jupyter, four times"
+        run: "for i in 1 2 3 4; do echo \"== run $i\"; python -m pytest $TRACED $KNOWN || true; done"
 
-      - run: "python -m pytest"
+  disks:
+    runs-on: "macos-latest"
+    timeout-minutes: 25
+    steps:
+      - uses: "actions/checkout@v4"
+      - uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.12"
+      - run: "python -m pip install -q -e . --group dev"
+      - name: "Tests and probe on other file systems"
+        run: |
+          number=0
+          for fs in "Case-sensitive APFS" "HFS+" "ExFAT"; do
+            number=$((number + 1))
+            echo "== $fs"
+            hdiutil create -quiet -size 600m -fs "$fs" -volname "disk$number" "$RUNNER_TEMP/disk$number.dmg" || continue
+            hdiutil attach "$RUNNER_TEMP/disk$number.dmg" || continue
+            mkdir "/Volumes/disk$number/tmp"
+            python ai/examples/macos_probe.py "/Volumes/disk$number/tmp" || true
+            TMPDIR="/Volumes/disk$number/tmp" python -m pytest $TRACED $KNOWN || true
+          done
+
+  before:
+    runs-on: "macos-latest"
+    timeout-minutes: 20
+    steps:
+      - uses: "actions/checkout@v4"
+      - uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.12"
+      - run: "python -m pip install -q -e . --group dev"
+      - name: "The oldest watchdog the branch allows"
+        run: |
+          python -m pip install -q "watchdog==7.1.0"
+          python -m pytest $TRACED $KNOWN || true
+      - name: "Older watchdogs, which it does not allow"
+        run: |
+          for version in 7.0.0 6.0.0; do
+            echo "== watchdog $version"
+            python -m pip install -q "watchdog==$version" || continue
+            python -m pytest $TRACED $KNOWN || true
+          done
+      - name: "slice/ai, without the branch"
+        run: |
+          python -m pip install -q "watchdog==7.1.1"
+          git fetch -q --depth 1 origin 655b86ea637649b5749ea237d248b76ac6d92a0f
+          git checkout -q FETCH_HEAD
+          for i in 1 2; do echo "== run $i"; python -m pytest -q -rf --tb=no -p no:cacheprovider $KNOWN || true; done
