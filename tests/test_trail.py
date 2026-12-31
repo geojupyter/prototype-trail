@@ -649,8 +649,15 @@ class TestTrail:
             tracked: list[Asset] = trail.ontrail(inner, csv)
 
             renamed = root / 'renamed'
-            folder.rename(renamed)
-            trail._moved(folder, renamed)
+
+            async def run() -> None:
+                async with trail.watchdog.session:
+                    folder.rename(renamed)
+                    async with asyncio.timeout(5):
+                        while tracked[0].path == inner:
+                            await asyncio.sleep(0.01)
+
+            asyncio.run(run())
 
             assert self.collection_as_list(trail.assets) == tracked
             assert trail.assets[renamed / 'inner.csv'] is tracked[0]

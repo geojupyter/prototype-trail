@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable
 
 import pytest
 from tornado.httpserver import HTTPServer
@@ -12,7 +11,7 @@ from tornado.websocket import WebSocketHandler
 
 from trail import Trail
 
-from .conftest import map_event_json
+from .conftest import map_event_json, wait_until
 
 
 @pytest.mark.parametrize('refused', [False, True])
@@ -40,12 +39,6 @@ def test_websocket_auth_delivery_reconnect_and_shutdown(
             """Record the socket and send one map event."""
             sockets.append(self)
             self.write_message(map_event_json())
-
-    async def wait_until(predicate: Callable[[], bool]) -> None:
-        """Poll `predicate()` until it is true. Raise TimeoutError after 5 seconds."""
-        async with asyncio.timeout(5):
-            while not predicate():
-                await asyncio.sleep(0.01)
 
     async def run() -> None:
         application = Application([(r'/base/api/events/subscribe', TokenCheckingEventFeed)])
