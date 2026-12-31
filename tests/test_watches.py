@@ -7,9 +7,9 @@ from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from watchdog.events import DirCreatedEvent, FileCreatedEvent, FileModifiedEvent
-
 from trail import Trail
+from trail.asset import DirAsset
+from trail.watchdog import Arrival
 
 
 class LoopThatIgnoresWakeups:
@@ -115,16 +115,39 @@ class TestWatches:
             venv.mkdir(parents=True)
             trail = Trail(root)
             session = trail.watchdog.session
+            git = root / '.git'
+            env = root / '.env'
+
+            def queued_paths() -> set[Path]:
+                """Return the path of each event the handler has queued."""
+                with session.lock:
+                    items = tuple(session.queue)
+                out = {
+                    Path(item.event.src_path)
+                    for item in items
+                    if isinstance(item, Arrival)
+                }
+                return out
+
+            # the observer runs without a consumer, so the queue keeps what the handler passes on
             session.prepare(LoopThatIgnoresWakeups())
-            session.publish()
-            handler = session.handler
-            handler.handle(FileCreatedEvent(str(venv / 'a.json')))
-            handler.handle(DirCreatedEvent(str(root / '.git')))
-            handler.handle(FileModifiedEvent(str(root / '.trail' / 'events.jsonl')))
-            assert not session.queue
-            # a hidden file is not a hidden directory
-            handler.handle(FileCreatedEvent(str(root / '.env')))
-            assert len(session.queue) == 1
+            session.observer.start()
+            try:
+                session.place_watches()
+                (venv / 'a.json').write_text('{}', encoding='utf-8')
+                git.mkdir()
+                trail.events.jsonl.path.touch()
+                # an offtrailed file is not an offtrailed directory. It is written last, so once its event is
+                # queued the handler has seen the others
+                env.write_text('', encoding='utf-8')
+                asyncio.run(self.wait_until(lambda: env in queued_paths()))
+                for directory in (root / '.venv', git, trail.dir):
+                    assert not any(
+                        path.is_relative_to(directory)
+                        for path in queued_paths()
+                    )
+            finally:
+                session.close()
 
             async def run() -> None:
                 async with self.trail_opener_without_debounce() as open_trail:
@@ -190,6 +213,7 @@ class TestWatches:
             vanished = outside / 'vanished.zarr'
             trail = Trail(root, ontrail=None)
             asset = trail.ontrail(kept)
+            assert isinstance(asset, DirAsset)
             trail.watchdog.session.debounce = 0
             desired = trail.watchdog.desired()
             # the directory is named by desired() and gone by the time its watch is placed

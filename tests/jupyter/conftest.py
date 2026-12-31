@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -40,6 +42,13 @@ def receive_and_record(
     if message is not None:
         message.record()
     return message
+
+
+async def wait_until(predicate: Callable[[], bool]) -> None:
+    """Wait until `predicate()` is true. Raise TimeoutError after 5 seconds."""
+    async with asyncio.timeout(5):
+        while not predicate():
+            await asyncio.sleep(0.01)
 
 
 @pytest.fixture
